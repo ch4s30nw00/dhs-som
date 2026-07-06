@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+# regenerable demo outputs (comparison.png is committed — referenced by README)
+som_result.png
+som_far_init.png
