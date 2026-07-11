@@ -3,7 +3,14 @@
 NumPy implementation of **DHS-SOM** (Dynamic Hebbian Scheduling Self-Organizing Map),
 a Kohonen SOM extension that rescues *dead neurons* — nodes mis-initialized far from
 the data distribution that never win the winner-takes-all (WTA) competition and
-therefore never receive weight updates.
+therefore never receive weight updates (`dw = 0`).
+
+This is not just wasted capacity: dead units shrink the effective codebook, so the
+same input space must be quantized by fewer prototypes, which raises the average
+quantization error and degrades the precision of the final topological mapping
+(DeSieno 1988; Ahalt et al. 1990). Fixing it requires recovering isolated nodes
+*without* disrupting the competitive learning that preserves topology — which is
+exactly the decoupling DHS-SOM introduces.
 
 ## Method
 
