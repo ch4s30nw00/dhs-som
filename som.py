@@ -183,20 +183,26 @@ class SOM:
 
 # ---------------------------------------------------------------------- demo
 
+# the eight color clusters of the demo dataset (also used by scenarios.py)
+COLOR_BASE = np.array([
+    [1.0, 0.0, 0.0],  # red
+    [0.0, 1.0, 0.0],  # green
+    [0.0, 0.0, 1.0],  # blue
+    [1.0, 1.0, 0.0],  # yellow
+    [0.0, 1.0, 1.0],  # cyan
+    [1.0, 0.0, 1.0],  # magenta
+    [0.2, 0.2, 0.2],  # dark gray
+    [0.9, 0.9, 0.9],  # near white
+])
+COLOR_NAMES = ["red", "green", "blue", "yellow", "cyan", "magenta",
+               "dark gray", "near white"]
+
+
 def make_color_data(n_per_cluster=80, noise=0.05, seed=0):
     """Classic SOM demo dataset: noisy RGB color clusters in [0, 1]^3."""
-    base = np.array([
-        [1.0, 0.0, 0.0],  # red
-        [0.0, 1.0, 0.0],  # green
-        [0.0, 0.0, 1.0],  # blue
-        [1.0, 1.0, 0.0],  # yellow
-        [0.0, 1.0, 1.0],  # cyan
-        [1.0, 0.0, 1.0],  # magenta
-        [0.2, 0.2, 0.2],  # dark gray
-        [0.9, 0.9, 0.9],  # near white
-    ])
     rng = np.random.default_rng(seed)
-    X = np.vstack([c + rng.normal(0, noise, size=(n_per_cluster, 3)) for c in base])
+    X = np.vstack([c + rng.normal(0, noise, size=(n_per_cluster, 3))
+                   for c in COLOR_BASE])
     return np.clip(X, 0.0, 1.0)
 
 

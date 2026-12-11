@@ -1,4 +1,12 @@
-"""Comparison experiment: standard SOM vs DHS-SOM.
+"""Experiments: original SOM vs DHS-SOM comparison + multi-seed scenarios.
+
+    python experiments.py                 # everything below
+    python experiments.py --only legacy   # original single-seed comparison
+    python experiments.py --only A        # one scenario (A, B or C)
+    python experiments.py --replot        # rebuild tables/figures from
+                                          # results/results.json, no training
+
+1. Original comparison (single seed, kept for reference; -> comparison.png)
 
 Dead-neuron scenario (matches the paper's Figure 1 setting):
   - 30% of nodes are mis-initialized far outside the data distribution
@@ -14,12 +22,23 @@ sample presentation order, so any difference comes from the update rule only.
 Reported metrics:
   QE   - quantization error (mean distance sample -> BMU)
   dead - fraction of nodes that are never a BMU for any sample
+
+2. Scenarios A (static), B (streaming), C (distribution shift)
+
+Every model (SOM with four initializations, DHS-SOM, the adaptive variant,
+batch k-means) gets the same random-search budget and is evaluated on 10
+seeds; see scenarios.py for the protocol. Tables go to results/tables.md,
+raw curves to results/results.json, figures to results/scenario_*.png.
 """
+
+import argparse
+import os
 
 import numpy as np
 
-from som import SOM, make_color_data
+from som import SOM, COLOR_BASE, COLOR_NAMES, make_color_data
 from dhs_som import DHSSOM
+import scenarios
 
 GRID = dict(grid_h=6, grid_w=6, dim=3)
 TRAIN = dict(alpha0=0.5, sigma0=0.8, epochs=30, init="far", far_ratio=0.3, seed=42)
@@ -74,7 +93,12 @@ def plot_comparison(som, dhs, X, path="comparison.png"):
     print(f"saved -> {path}")
 
 
-if __name__ == "__main__":
+# the two numbers reported for this setting since the first version
+EXPECTED = {"Standard SOM": (0.0545, 0.778), "DHS-SOM": (0.0491, 0.500)}
+
+
+def legacy_comparison():
+    """Original single-seed experiment plus the same run with other inits."""
     X = make_color_data(seed=0)
     print(f"data: {X.shape[0]} samples, dim {X.shape[1]}")
     print(f"scenario: far_ratio={TRAIN['far_ratio']}, sigma0={TRAIN['sigma0']} "
@@ -83,12 +107,76 @@ if __name__ == "__main__":
     som = run(SOM, X, "Standard SOM (baseline)")
     dhs = run(DHSSOM, X, f"DHS-SOM (phi0={DHS['phi0']}, gamma={DHS['gamma']})", **DHS)
 
-    print("=" * 52)
-    print(f"{'model':<16}{'final QE':>12}{'dead neurons':>16}")
-    print(f"{'Standard SOM':<16}{som.quantization_error(X):>12.4f}"
-          f"{som.dead_neuron_ratio(X):>15.1%}")
-    print(f"{'DHS-SOM':<16}{dhs.quantization_error(X):>12.4f}"
-          f"{dhs.dead_neuron_ratio(X):>15.1%}")
-    print("=" * 52)
+    rows = [("Standard SOM", som), ("DHS-SOM", dhs)]
+    # same seed and data, only the initialization of the standard SOM changes
+    for init in ("random", "forgy", "kmeans++"):
+        model = SOM(**GRID, **{**TRAIN, "init": init}).fit(X, verbose=False)
+        rows.append((f"Standard SOM, init={init}", model))
+
+    print("=" * 60)
+    print(f"{'model':<32}{'final QE':>12}{'dead neurons':>16}")
+    ok = True
+    for name, model in rows:
+        qe, dead = model.quantization_error(X), model.dead_neuron_ratio(X)
+        print(f"{name:<32}{qe:>12.4f}{dead:>15.1%}")
+        if name in EXPECTED:
+            ok &= (round(qe, 4), round(dead, 3)) == EXPECTED[name]
+    print("=" * 60)
+    print(f"first two rows match the originally reported numbers: {ok}\n")
+
+    # where did the nodes of each model end up?
+    for name, model in rows[:2]:
+        alive = model.win_counts(X) > 0
+        d2 = ((model.weights[alive][:, None, :] - COLOR_BASE[None]) ** 2).sum(-1)
+        per_cluster = np.bincount(d2.argmin(axis=1), minlength=len(COLOR_BASE))
+        print(f"{name}: alive nodes per cluster -> "
+              + ", ".join(f"{c} {k}" for c, k in zip(COLOR_NAMES, per_cluster)))
+        in_range = ~alive & (model.weights.max(axis=1) <= 1.5)
+        if in_range.any():
+            dist = np.linalg.norm(model.weights[in_range] - X.mean(axis=0), axis=1)
+            print(f"  {in_range.sum()} dead nodes inside the data range, mean "
+                  f"distance to the data mean {dist.mean():.3f}")
+        print(f"  {(~alive & ~in_range).sum()} dead nodes still outside the data range")
+    print()
 
     plot_comparison(som, dhs, X)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--only", choices=["legacy", "A", "B", "C"],
+                        help="run a single part instead of everything "
+                             "(results/tables.md then holds only that part)")
+    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1,
+                        help="worker processes (results do not depend on it)")
+    parser.add_argument("--trials", type=int, default=scenarios.N_TRIALS,
+                        help="random-search trials per model and scenario")
+    parser.add_argument("--seeds", type=int, default=len(scenarios.EVAL_SEEDS),
+                        help="number of evaluation seeds (0, 1, ...)")
+    parser.add_argument("--out", default="results", help="output directory")
+    parser.add_argument("--replot", action="store_true",
+                        help="rebuild tables and figures from <out>/results.json")
+    args = parser.parse_args()
+
+    if args.replot:
+        results = scenarios.load_results(args.out)
+        for res in results.values():
+            scenarios.plot_scenario(res, args.out)
+        scenarios.save_results(results, args.out)
+        raise SystemExit
+
+    if args.only in (None, "legacy"):
+        legacy_comparison()
+
+    keys = [k for k in scenarios.SCENARIOS if args.only in (None, k)]
+    if keys:
+        os.makedirs(args.out, exist_ok=True)
+        results = {}
+        for key in keys:
+            res = scenarios.run_scenario(key, jobs=args.jobs, n_trials=args.trials,
+                                         eval_seeds=tuple(range(args.seeds)))
+            results[key] = res
+            print(f"\n{scenarios.SCENARIOS[key]['title']}\n"
+                  f"{scenarios.scenario_table(res)}\n")
+            scenarios.plot_scenario(res, args.out)
+            scenarios.save_results(results, args.out)   # rewritten after each part
