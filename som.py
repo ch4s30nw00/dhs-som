@@ -23,9 +23,13 @@ class SOM:
     alpha0         : initial learning rate alpha(0)
     sigma0         : initial neighborhood radius (default: half of max grid side)
     epochs         : number of training epochs
-    init           : "random" - uniform over the data range
-                     "far"    - `far_ratio` of nodes placed far outside the
-                                data range to deliberately induce dead neurons
+    init           : "random"   - uniform over the data range
+                     "far"      - `far_ratio` of nodes placed far outside the
+                                  data range to deliberately induce dead neurons
+                     "forgy"    - n_nodes distinct samples drawn from the data
+                                  (Forgy 1965), so every node starts on data
+                     "kmeans++" - D^2-weighted seeding (Arthur & Vassilvitskii
+                                  2007): samples spread out over the data
     far_ratio      : fraction of nodes mis-initialized when init="far"
     seed           : RNG seed (share it between models for fair comparison)
     """
@@ -56,17 +60,52 @@ class SOM:
     # ------------------------------------------------------------------ setup
 
     def init_weights(self, X):
-        lo, hi = X.min(axis=0), X.max(axis=0)
-        w = self.rng.uniform(lo, hi, size=(self.n_nodes, self.dim))
-        if self.init == "far":
-            n_far = int(self.n_nodes * self.far_ratio)
-            far_idx = self.rng.choice(self.n_nodes, size=n_far, replace=False)
-            # place mis-initialized nodes well outside the data distribution
-            span = hi - lo
-            w[far_idx] = self.rng.uniform(hi + 1.5 * span, hi + 2.5 * span,
-                                          size=(n_far, self.dim))
+        """Set the initial weights from the data X available at start-up.
+
+        "random"/"far" only use the range of X; "forgy"/"kmeans++" place
+        nodes on actual samples of X.
+        """
+        if self.init in ("random", "far"):
+            lo, hi = X.min(axis=0), X.max(axis=0)
+            w = self.rng.uniform(lo, hi, size=(self.n_nodes, self.dim))
+            if self.init == "far":
+                n_far = int(self.n_nodes * self.far_ratio)
+                far_idx = self.rng.choice(self.n_nodes, size=n_far, replace=False)
+                # place mis-initialized nodes well outside the data distribution
+                span = hi - lo
+                w[far_idx] = self.rng.uniform(hi + 1.5 * span, hi + 2.5 * span,
+                                              size=(n_far, self.dim))
+        elif self.init == "forgy":
+            w = self._init_forgy(X)
+        elif self.init == "kmeans++":
+            w = self._init_kmeanspp(X)
+        else:
+            raise ValueError(f"unknown init: {self.init!r}")
         self.weights = w
         self.initial_weights = w.copy()
+
+    def _init_forgy(self, X):
+        """Forgy initialization: n_nodes samples drawn without replacement."""
+        if len(X) < self.n_nodes:
+            raise ValueError(f"forgy init needs at least {self.n_nodes} samples, "
+                             f"got {len(X)}")
+        idx = self.rng.choice(len(X), size=self.n_nodes, replace=False)
+        return X[idx].astype(float)
+
+    def _init_kmeanspp(self, X):
+        """k-means++ seeding: each new node is a sample drawn with probability
+        proportional to its squared distance to the nearest node chosen so far."""
+        n = len(X)
+        w = np.empty((self.n_nodes, self.dim))
+        w[0] = X[self.rng.integers(n)]
+        d2 = ((X - w[0]) ** 2).sum(axis=1)
+        for j in range(1, self.n_nodes):
+            total = d2.sum()
+            # all samples already covered (duplicates): fall back to uniform
+            prob = d2 / total if total > 0 else np.full(n, 1.0 / n)
+            w[j] = X[self.rng.choice(n, p=prob)]
+            d2 = np.minimum(d2, ((X - w[j]) ** 2).sum(axis=1))
+        return w
 
     # -------------------------------------------------------------- schedules
 
@@ -97,17 +136,26 @@ class SOM:
         coef = np.where(inside, self.alpha(p) * h, 0.0)  # outside: dw = 0
         self.weights += coef[:, None] * (x - self.weights)
 
+    def train_epoch(self, X, p):
+        """One pass over X in random order at epoch index p.
+
+        Returns the per-node win counts of this pass. Exposed separately from
+        fit() so that experiments can feed different data at each epoch
+        (streaming, distribution shift).
+        """
+        order = self.rng.permutation(len(X))
+        wins = np.zeros(self.n_nodes, dtype=int)
+        for i in order:
+            b = self.bmu(X[i])
+            wins[b] += 1
+            self._update(X[i], b, p)
+        return wins
+
     def fit(self, X, verbose=True):
         if self.weights is None:
             self.init_weights(X)
-        n = len(X)
         for p in range(self.epochs):
-            order = self.rng.permutation(n)
-            wins = np.zeros(self.n_nodes, dtype=int)
-            for i in order:
-                b = self.bmu(X[i])
-                wins[b] += 1
-                self._update(X[i], b, p)
+            wins = self.train_epoch(X, p)
             qe = self.quantization_error(X)
             dead = float((wins == 0).mean())
             self.history["qe"].append(qe)
