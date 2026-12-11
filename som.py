@@ -180,6 +180,15 @@ class SOM:
     def dead_neuron_ratio(self, X):
         return float((self.win_counts(X) == 0).mean())
 
+    def topographic_error(self, X):
+        """Fraction of samples whose best and second-best matching units are
+        not adjacent on the lattice (Kiviluoto 1996). Diagonal neighbors
+        count as adjacent. Only meaningful when a lattice neighborhood is
+        used during training (sigma0 > 1)."""
+        d2 = ((X[:, None, :] - self.weights[None, :, :]) ** 2).sum(-1)
+        two = np.argpartition(d2, 1, axis=1)[:, :2]
+        return float((self.grid_dist2[two[:, 0], two[:, 1]] > 2).mean())
+
 
 # ---------------------------------------------------------------------- demo
 
