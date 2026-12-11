@@ -2,7 +2,9 @@
 
     python experiments.py                 # everything below
     python experiments.py --only legacy   # original single-seed comparison
-    python experiments.py --only A        # one scenario (A, B or C)
+    python experiments.py --only C        # one scenario (A, B, C, D or E)
+    python experiments.py --only S        # sensitivity sweeps (needs the
+                                          # A, B, C results in results/)
     python experiments.py --replot        # rebuild tables/figures from
                                           # results/results.json, no training
 
@@ -23,12 +25,19 @@ Reported metrics:
   QE   - quantization error (mean distance sample -> BMU)
   dead - fraction of nodes that are never a BMU for any sample
 
-2. Scenarios A (static), B (streaming), C (distribution shift)
+2. Scenarios (see scenarios.py for the protocol)
+
+  WTA regime:           A static, B streaming, C distribution shift
+  neighborhood regime:  D static, E distribution shift (adds topographic error)
 
 Every model (SOM with four initializations, DHS-SOM, the adaptive variant,
-batch k-means) gets the same random-search budget and is evaluated on 10
-seeds; see scenarios.py for the protocol. Tables go to results/tables.md,
-raw curves to results/results.json, figures to results/scenario_*.png.
+conscience, FSCL, neural gas, GNG-U, batch k-means) gets the same
+random-search budget and is evaluated on 10 seeds.
+
+3. Sensitivity sweeps of the adaptive variant (phi, beta, theta)
+
+Tables go to results/tables.md, raw curves and the search log to
+results/results.json, figures to results/*.png.
 """
 
 import argparse
@@ -144,7 +153,7 @@ def legacy_comparison():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--only", choices=["legacy", "A", "B", "C"],
+    parser.add_argument("--only", choices=["legacy", "A", "B", "C", "D", "E", "S"],
                         help="run a single part instead of everything "
                              "(results/tables.md then holds only that part)")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1,
@@ -158,11 +167,16 @@ if __name__ == "__main__":
                         help="rebuild tables and figures from <out>/results.json")
     args = parser.parse_args()
 
-    if args.replot:
-        results = scenarios.load_results(args.out)
-        for res in results.values():
-            scenarios.plot_scenario(res, args.out)
-        scenarios.save_results(results, args.out)
+    if args.replot or args.only == "S":
+        results, sens = scenarios.load_results(args.out)
+        if args.only == "S":
+            sens = scenarios.run_sensitivity(results, jobs=args.jobs)
+        else:
+            for res in results.values():
+                scenarios.plot_scenario(res, args.out)
+        if sens:
+            scenarios.plot_sensitivity(sens, results, args.out)
+        scenarios.save_results(results, args.out, sens)
         raise SystemExit
 
     if args.only in (None, "legacy"):
@@ -180,3 +194,7 @@ if __name__ == "__main__":
                   f"{scenarios.scenario_table(res)}\n")
             scenarios.plot_scenario(res, args.out)
             scenarios.save_results(results, args.out)   # rewritten after each part
+        if args.only is None:
+            sens = scenarios.run_sensitivity(results, jobs=args.jobs)
+            scenarios.plot_sensitivity(sens, results, args.out)
+            scenarios.save_results(results, args.out, sens)
