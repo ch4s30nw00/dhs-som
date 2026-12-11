@@ -507,6 +507,24 @@ def scenario_table(res, reference="SOM forgy"):
     return "\n".join(lines)
 
 
+def search_summary_table(res, reference="SOM forgy"):
+    """Markdown: how much each model depends on tuning. Best / median / worst
+    selection score over its search trials (tuning seeds), the score of its
+    defaults (trial 0), and the number of trials that beat the best trial of
+    `reference`."""
+    ref_best = min(t["score"] for t in res["search"][reference])
+    head = ["model", "best", "median", "worst", "defaults",
+            f"trials better than the best {reference} trial"]
+    lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    for name, log in sorted(res["search"].items(),
+                            key=lambda kv: float(np.median([t["score"] for t in kv[1]]))):
+        sc = np.array([t["score"] for t in log])
+        better = "-" if name == reference else f"{int((sc < ref_best).sum())} of {len(sc)}"
+        lines.append(f"| {name} | {sc.min():.4f} | {np.median(sc):.4f} | "
+                     f"{sc.max():.4f} | {sc[0]:.4f} | {better} |")
+    return "\n".join(lines)
+
+
 def sensitivity_table(res, names, key):
     """Search log of a model family: the selection score of every trial,
     sorted by hyperparameter `key`. All `names` must share the same trials
@@ -819,6 +837,10 @@ def save_results(all_res, out_dir, sens=None):
                   f"(mean over tuning seeds {res['tune_seeds']}); "
                   f"evaluation seeds {res['eval_seeds']}.\n",
                   scenario_table(res), ""]
+        parts += [f"### {scenario}: search summary\n",
+                  f"Score = {cfg['criterion_name']}, mean over the tuning seeds; "
+                  f"{res['n_trials']} trial(s) per model, sorted by the median.\n",
+                  search_summary_table(res), ""]
         parts += sensitivity_sections(res)
         dump[scenario] = dict(
             eval_seeds=res["eval_seeds"], tune_seeds=res["tune_seeds"],

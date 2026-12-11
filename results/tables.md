@@ -2,12 +2,20 @@
 
 | hyperparameter | range (log-uniform) | used by |
 |---|---|---|
-| `alpha0` | [0.05, 1] | all online models |
+| `alpha0` | [0.05, 1] | SOM-type models, neural gas |
 | `phi0` | [1e-05, 0.1] | DHS-SOM |
 | `gamma` | [0.05, 5] | DHS-SOM |
 | `phi` | [0.001, 1] | Adaptive |
-| `beta` | [0.000556, 0.0278] | Adaptive |
+| `beta` | [0.000556, 0.0278] | Adaptive, Conscience |
 | `theta` | [0.01, 0.5] | Adaptive |
+| `bias` | [0.1, 1e+03] | Conscience |
+| `lam0` | [1, 18] | Neural gas |
+| `lam_end` | [0.01, 1] | Neural gas |
+| `eps_b` | [0.01, 0.5] | GNG-U |
+| `eps_n` | [0.0001, 0.05] | GNG-U |
+| `a_max` | [10, 200] | GNG-U |
+| `lam` | [20, 500] | GNG-U |
+| `k` | [1, 300] | GNG-U |
 
 ## Scenario A. Static
 
@@ -15,20 +23,52 @@ Selection criterion: final QE (mean over tuning seeds [100, 101, 102]); evaluati
 
 | model | final QE | final dead % | better than SOM forgy (seeds of 10) | selected hyperparameters |
 |---|---|---|---|---|
+| GNG-U | 0.0307 ± 0.0007 | 0.0 ± 0.0 | 10 | eps_b=0.0877, eps_n=0.000125, a_max=56.4, lam=38.8, k=7.88 |
 | Adaptive-all far | 0.0308 ± 0.0007 | 0.0 ± 0.0 | 10 | alpha0=0.125, phi=0.997, beta=0.00502, theta=0.194 |
 | Adaptive-all forgy | 0.0308 ± 0.0006 | 0.0 ± 0.0 | 9 | alpha0=0.125, phi=0.997, beta=0.00502, theta=0.194 |
 | Adaptive-nearest forgy | 0.0309 ± 0.0006 | 0.0 ± 0.0 | 10 | alpha0=0.125, phi=0.997, beta=0.00502, theta=0.194 |
 | Adaptive-nearest far | 0.0309 ± 0.0007 | 0.0 ± 0.0 | 8 | alpha0=0.125, phi=0.997, beta=0.00502, theta=0.194 |
+| FSCL forgy | 0.0317 ± 0.0010 | 0.0 ± 0.0 | 10 | alpha0=0.181 |
 | SOM kmeans++ | 0.0318 ± 0.0008 | 0.0 ± 0.0 | 8 | alpha0=0.226 |
+| Neural gas forgy | 0.0320 ± 0.0006 | 10.8 ± 1.5 | 5 | alpha0=0.257, lam0=1.74, lam_end=0.244 |
 | SOM forgy | 0.0322 ± 0.0010 | 0.0 ± 0.0 | - | alpha0=0.181 |
+| Neural gas far | 0.0324 ± 0.0006 | 12.5 ± 1.4 | 3 | alpha0=0.173, lam0=12.9, lam_end=0.0195 |
 | Batch k-means kmeans++ | 0.0325 ± 0.0007 | 0.0 ± 0.0 | 5 | - |
+| Conscience forgy | 0.0327 ± 0.0008 | 0.0 ± 0.0 | 0 | alpha0=0.173, bias=0.102, beta=0.000599 |
 | DHS-SOM forgy | 0.0331 ± 0.0011 | 0.0 ± 0.0 | 0 | alpha0=0.413, phi0=1.77e-05, gamma=0.0512 |
+| FSCL far | 0.0364 ± 0.0011 | 28.1 ± 0.8 | 0 | alpha0=0.0629 |
+| Conscience far | 0.0440 ± 0.0009 | 32.8 ± 1.1 | 0 | alpha0=0.413, bias=39.9, beta=0.00221 |
 | SOM random (sigma0=3) | 0.0469 ± 0.0013 | 41.4 ± 3.8 | 0 | alpha0=0.302 |
 | DHS-SOM far | 0.0503 ± 0.0007 | 49.7 ± 0.8 | 0 | alpha0=0.522, phi0=0.00134, gamma=2.55 |
 | SOM random | 0.0520 ± 0.0015 | 73.1 ± 3.9 | 0 | alpha0=0.125 |
 | SOM far | 0.0549 ± 0.0020 | 72.8 ± 4.1 | 0 | alpha0=0.657 |
 
-### Adaptive: score vs pull coefficient `phi`
+### A: search summary
+
+Score = final QE, mean over the tuning seeds; 16 trial(s) per model, sorted by the median.
+
+| model | best | median | worst | defaults | trials better than the best SOM forgy trial |
+|---|---|---|---|---|---|
+| FSCL forgy | 0.0313 | 0.0314 | 0.0344 | 0.0323 | 10 of 16 |
+| SOM forgy | 0.0318 | 0.0324 | 0.0350 | 0.0325 | - |
+| SOM kmeans++ | 0.0321 | 0.0326 | 0.0344 | 0.0328 | 0 of 16 |
+| Adaptive-nearest forgy | 0.0312 | 0.0327 | 0.0370 | 0.0325 | 1 of 16 |
+| Neural gas forgy | 0.0324 | 0.0336 | 0.0359 | 0.0335 | 0 of 16 |
+| Adaptive-all forgy | 0.0312 | 0.0359 | 0.0540 | 0.0386 | 1 of 16 |
+| FSCL far | 0.0361 | 0.0365 | 0.0387 | 0.0364 | 0 of 16 |
+| Neural gas far | 0.0328 | 0.0375 | 0.0402 | 0.0331 | 0 of 16 |
+| Adaptive-nearest far | 0.0311 | 0.0395 | 0.0433 | 0.0372 | 1 of 16 |
+| Conscience forgy | 0.0324 | 0.0398 | 0.0423 | 0.0370 | 0 of 16 |
+| SOM random (sigma0=3) | 0.0457 | 0.0467 | 0.0482 | 0.0481 | 0 of 16 |
+| Conscience far | 0.0436 | 0.0507 | 0.1054 | 0.0440 | 0 of 16 |
+| SOM random | 0.0516 | 0.0522 | 0.0537 | 0.0524 | 0 of 16 |
+| Adaptive-all far | 0.0312 | 0.0534 | 0.0564 | 0.0500 | 1 of 16 |
+| SOM far | 0.0531 | 0.0535 | 0.0542 | 0.0534 | 0 of 16 |
+| DHS-SOM far | 0.0494 | 0.0542 | 0.4143 | 0.0495 | 0 of 16 |
+| DHS-SOM forgy | 0.0326 | 0.0545 | 0.4071 | 0.0494 | 0 of 16 |
+| GNG-U | 0.0318 | 0.0642 | 0.7793 | 0.0614 | 1 of 16 |
+
+### A: search log, Adaptive: score vs pull coefficient `phi`
 
 Score = final QE, mean over the tuning seeds, one row per search trial. Best trial of `SOM forgy` for comparison: 0.0318.
 
@@ -51,7 +91,7 @@ Score = final QE, mean over the tuning seeds, one row per search trial. Best tri
 | 0.644 | 0.181 | 0.0122 | 0.159 | 0.0378 | 0.0476 | 0.0339 | 0.0452 |
 | 0.997 | 0.125 | 0.00502 | 0.194 | 0.0311 | 0.0312 | 0.0312 | 0.0312 |
 
-### DHS-SOM: score vs initial pull `phi0`
+### A: search log, DHS-SOM: score vs initial pull `phi0`
 
 Score = final QE, mean over the tuning seeds, one row per search trial. Best trial of `SOM forgy` for comparison: 0.0318.
 
@@ -74,26 +114,81 @@ Score = final QE, mean over the tuning seeds, one row per search trial. Best tri
 | 0.0276 | 0.0656 | 0.538 | 0.4143 | 0.4071 |
 | 0.0428 | 0.181 | 0.294 | 0.2787 | 0.2804 |
 
+### A: search log, Conscience: score vs bias factor `bias`
+
+Score = final QE, mean over the tuning seeds, one row per search trial. Best trial of `SOM forgy` for comparison: 0.0318.
+
+| bias | alpha0 | beta | Conscience far | Conscience forgy |
+|---|---|---|---|---|
+| 0.102 | 0.173 | 0.000599 | 0.0508 | 0.0324 |
+| 0.13 | 0.0637 | 0.00287 | 0.0506 | 0.0335 |
+| 0.202 | 0.657 | 0.00912 | 0.0529 | 0.0365 |
+| 0.271 | 0.0629 | 0.00954 | 0.0516 | 0.0410 |
+| 0.325 | 0.125 | 0.00502 | 0.0500 | 0.0373 |
+| 1.43 | 0.66 | 0.00774 | 0.0479 | 0.0404 |
+| 10 | 0.5 | 0.0001 | 0.0440 | 0.0370 |
+| 15.9 | 0.257 | 0.00272 | 0.0456 | 0.0406 |
+| 37.9 | 0.0513 | 0.000622 | 0.0540 | 0.0411 |
+| 39.9 | 0.413 | 0.00221 | 0.0436 | 0.0386 |
+| 41.9 | 0.0656 | 0.00117 | 0.0581 | 0.0414 |
+| 86.8 | 0.959 | 0.0109 | 0.0439 | 0.0384 |
+| 188 | 0.302 | 0.00333 | 0.0808 | 0.0414 |
+| 199 | 0.181 | 0.0122 | 0.0844 | 0.0416 |
+| 227 | 0.522 | 0.00129 | 0.0476 | 0.0391 |
+| 337 | 0.226 | 0.00703 | 0.1054 | 0.0423 |
+
 ## Scenario B. Streaming
 
 Selection criterion: final test QE (mean over tuning seeds [100, 101, 102]); evaluation seeds [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].
 
 | model | final test QE | mean test QE over stream | final dead % | better than SOM forgy (seeds of 10) | selected hyperparameters |
 |---|---|---|---|---|---|
+| GNG-U | 0.0331 ± 0.0005 | 0.0377 ± 0.0007 | 0.0 ± 0.0 | 9 | eps_b=0.0397, eps_n=0.000225, a_max=10.7, lam=37.7, k=25.4 |
 | Adaptive-nearest far | 0.0335 ± 0.0006 | 0.0342 ± 0.0003 | 0.0 ± 0.0 | 8 | alpha0=0.125, phi=0.997, beta=0.00502, theta=0.194 |
 | Adaptive-nearest forgy | 0.0336 ± 0.0005 | 0.0341 ± 0.0004 | 0.3 ± 0.8 | 9 | alpha0=0.125, phi=0.997, beta=0.00502, theta=0.194 |
 | Adaptive-all far | 0.0336 ± 0.0004 | 0.0351 ± 0.0006 | 0.0 ± 0.0 | 9 | alpha0=0.125, phi=0.997, beta=0.00502, theta=0.194 |
 | Adaptive-all forgy | 0.0337 ± 0.0007 | 0.0341 ± 0.0004 | 0.0 ± 0.0 | 8 | alpha0=0.125, phi=0.997, beta=0.00502, theta=0.194 |
+| Neural gas forgy | 0.0345 ± 0.0005 | 0.0870 ± 0.0013 | 11.1 ± 0.0 | 7 | alpha0=0.173, lam0=12.9, lam_end=0.0195 |
+| FSCL forgy | 0.0345 ± 0.0008 | 0.0349 ± 0.0008 | 0.0 ± 0.0 | 8 | alpha0=0.173 |
+| Neural gas far | 0.0347 ± 0.0005 | 0.0876 ± 0.0008 | 11.9 ± 1.3 | 6 | alpha0=0.173, lam0=12.9, lam_end=0.0195 |
 | SOM forgy | 0.0350 ± 0.0009 | 0.0354 ± 0.0009 | 0.0 ± 0.0 | - | alpha0=0.0513 |
 | SOM kmeans++ | 0.0350 ± 0.0008 | 0.0355 ± 0.0008 | 0.0 ± 0.0 | 5 | alpha0=0.125 |
 | Batch k-means kmeans++ | 0.0353 ± 0.0007 | 0.0355 ± 0.0007 | 0.6 ± 1.1 | 5 | - |
+| Conscience forgy | 0.0355 ± 0.0009 | 0.0358 ± 0.0008 | 0.0 ± 0.0 | 2 | alpha0=0.173, bias=0.102, beta=0.000599 |
 | DHS-SOM forgy | 0.0362 ± 0.0013 | 0.0372 ± 0.0011 | 1.1 ± 1.8 | 0 | alpha0=0.0513, phi0=5.18e-05, gamma=1.5 |
+| FSCL far | 0.0386 ± 0.0005 | 0.0416 ± 0.0006 | 28.1 ± 0.8 | 0 | alpha0=0.0513 |
+| Conscience far | 0.0438 ± 0.0008 | 0.0461 ± 0.0007 | 27.8 ± 0.0 | 0 | alpha0=0.5, bias=10, beta=0.0001 |
 | SOM random (sigma0=3) | 0.0482 ± 0.0008 | 0.1315 ± 0.0038 | 36.4 ± 4.6 | 0 | alpha0=0.522 |
 | DHS-SOM far | 0.0509 ± 0.0010 | 0.0559 ± 0.0010 | 49.4 ± 1.7 | 0 | alpha0=0.5, phi0=0.0005, gamma=0.5 |
 | SOM random | 0.0517 ± 0.0013 | 0.0532 ± 0.0010 | 68.6 ± 5.3 | 0 | alpha0=0.173 |
 | SOM far | 0.0524 ± 0.0017 | 0.0548 ± 0.0014 | 68.9 ± 4.6 | 0 | alpha0=0.413 |
 
-### Adaptive: score vs pull coefficient `phi`
+### B: search summary
+
+Score = final test QE, mean over the tuning seeds; 16 trial(s) per model, sorted by the median.
+
+| model | best | median | worst | defaults | trials better than the best SOM forgy trial |
+|---|---|---|---|---|---|
+| SOM kmeans++ | 0.0345 | 0.0349 | 0.0374 | 0.0357 | 14 of 16 |
+| Neural gas forgy | 0.0344 | 0.0354 | 0.0375 | 0.0351 | 12 of 16 |
+| FSCL forgy | 0.0355 | 0.0358 | 0.0385 | 0.0365 | 11 of 16 |
+| Adaptive-nearest forgy | 0.0336 | 0.0364 | 0.0389 | 0.0349 | 4 of 16 |
+| SOM forgy | 0.0362 | 0.0366 | 0.0389 | 0.0372 | - |
+| FSCL far | 0.0384 | 0.0393 | 0.0402 | 0.0395 | 0 of 16 |
+| Neural gas far | 0.0348 | 0.0400 | 0.0423 | 0.0353 | 4 of 16 |
+| Adaptive-all forgy | 0.0334 | 0.0402 | 0.0549 | 0.0424 | 1 of 16 |
+| Conscience forgy | 0.0362 | 0.0410 | 0.0445 | 0.0383 | 1 of 16 |
+| Adaptive-nearest far | 0.0333 | 0.0418 | 0.0449 | 0.0393 | 1 of 16 |
+| SOM random (sigma0=3) | 0.0469 | 0.0478 | 0.0493 | 0.0481 | 0 of 16 |
+| Conscience far | 0.0437 | 0.0503 | 0.0887 | 0.0437 | 0 of 16 |
+| SOM random | 0.0515 | 0.0520 | 0.0528 | 0.0520 | 0 of 16 |
+| SOM far | 0.0520 | 0.0526 | 0.0542 | 0.0521 | 0 of 16 |
+| Adaptive-all far | 0.0339 | 0.0534 | 0.0569 | 0.0512 | 1 of 16 |
+| DHS-SOM far | 0.0506 | 0.0546 | 0.3683 | 0.0506 | 0 of 16 |
+| DHS-SOM forgy | 0.0371 | 0.0546 | 0.3860 | 0.0510 | 0 of 16 |
+| GNG-U | 0.0328 | 0.0639 | 0.7762 | 0.1672 | 5 of 16 |
+
+### B: search log, Adaptive: score vs pull coefficient `phi`
 
 Score = final test QE, mean over the tuning seeds, one row per search trial. Best trial of `SOM forgy` for comparison: 0.0362.
 
@@ -116,7 +211,7 @@ Score = final test QE, mean over the tuning seeds, one row per search trial. Bes
 | 0.644 | 0.181 | 0.0122 | 0.159 | 0.0396 | 0.0494 | 0.0362 | 0.0498 |
 | 0.997 | 0.125 | 0.00502 | 0.194 | 0.0333 | 0.0339 | 0.0336 | 0.0334 |
 
-### DHS-SOM: score vs initial pull `phi0`
+### B: search log, DHS-SOM: score vs initial pull `phi0`
 
 Score = final test QE, mean over the tuning seeds, one row per search trial. Best trial of `SOM forgy` for comparison: 0.0362.
 
@@ -139,6 +234,29 @@ Score = final test QE, mean over the tuning seeds, one row per search trial. Bes
 | 0.0276 | 0.0656 | 0.538 | 0.3683 | 0.3860 |
 | 0.0428 | 0.181 | 0.294 | 0.3001 | 0.2789 |
 
+### B: search log, Conscience: score vs bias factor `bias`
+
+Score = final test QE, mean over the tuning seeds, one row per search trial. Best trial of `SOM forgy` for comparison: 0.0362.
+
+| bias | alpha0 | beta | Conscience far | Conscience forgy |
+|---|---|---|---|---|
+| 0.102 | 0.173 | 0.000599 | 0.0513 | 0.0362 |
+| 0.13 | 0.0637 | 0.00287 | 0.0507 | 0.0373 |
+| 0.202 | 0.657 | 0.00912 | 0.0517 | 0.0388 |
+| 0.271 | 0.0629 | 0.00954 | 0.0518 | 0.0431 |
+| 0.325 | 0.125 | 0.00502 | 0.0498 | 0.0400 |
+| 1.43 | 0.66 | 0.00774 | 0.0482 | 0.0414 |
+| 10 | 0.5 | 0.0001 | 0.0437 | 0.0383 |
+| 15.9 | 0.257 | 0.00272 | 0.0458 | 0.0418 |
+| 37.9 | 0.0513 | 0.000622 | 0.0479 | 0.0420 |
+| 39.9 | 0.413 | 0.00221 | 0.0449 | 0.0406 |
+| 41.9 | 0.0656 | 0.00117 | 0.0752 | 0.0421 |
+| 86.8 | 0.959 | 0.0109 | 0.0449 | 0.0402 |
+| 188 | 0.302 | 0.00333 | 0.0788 | 0.0420 |
+| 199 | 0.181 | 0.0122 | 0.0887 | 0.0417 |
+| 227 | 0.522 | 0.00129 | 0.0467 | 0.0405 |
+| 337 | 0.226 | 0.00703 | 0.0885 | 0.0445 |
+
 ## Scenario C. Distribution shift
 
 Selection criterion: mean QE over epochs 15..29 (mean over tuning seeds [100, 101, 102]); evaluation seeds [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].
@@ -148,10 +266,16 @@ Selection criterion: mean QE over epochs 15..29 (mean over tuning seeds [100, 10
 | Adaptive-nearest forgy | 0.0238 ± 0.0043 | 0.0241 ± 0.0041 | 0.0270 ± 0.0046 | 0.0233 ± 0.0042 | 0.0 ± 0.0 | 0.0 ± 0.0 | 10 | alpha0=0.125, phi=0.997, beta=0.00502, theta=0.194 |
 | Adaptive-nearest far | 0.0238 ± 0.0042 | 0.0240 ± 0.0039 | 0.0271 ± 0.0047 | 0.0233 ± 0.0042 | 0.0 ± 0.0 | 0.0 ± 0.0 | 10 | alpha0=0.125, phi=0.997, beta=0.00502, theta=0.194 |
 | Batch k-means kmeans++ (oracle re-init) | 0.0241 ± 0.0044 | 0.0245 ± 0.0042 | 0.0254 ± 0.0048 | 0.0239 ± 0.0043 | 0.0 ± 0.0 | 0.0 ± 0.0 | 10 | - |
+| GNG-U | 0.0241 ± 0.0042 | 0.0240 ± 0.0040 | 0.0318 ± 0.0039 | 0.0232 ± 0.0044 | 0.0 ± 0.0 | 0.0 ± 0.0 | 10 | eps_b=0.203, eps_n=0.00812, a_max=12.4, lam=23.9, k=22.2 |
 | Adaptive-all forgy | 0.0244 ± 0.0043 | 0.0239 ± 0.0040 | 0.0320 ± 0.0051 | 0.0234 ± 0.0042 | 0.3 ± 0.8 | 0.0 ± 0.0 | 10 | alpha0=0.125, phi=0.997, beta=0.00502, theta=0.194 |
 | Adaptive-all far | 0.0246 ± 0.0044 | 0.0241 ± 0.0041 | 0.0330 ± 0.0053 | 0.0233 ± 0.0042 | 0.3 ± 0.8 | 0.3 ± 0.8 | 10 | alpha0=0.125, phi=0.997, beta=0.00502, theta=0.194 |
+| Neural gas forgy | 0.0285 ± 0.0045 | 0.0389 ± 0.0043 | 0.0389 ± 0.0049 | 0.0247 ± 0.0044 | 18.6 ± 4.7 | 10.3 ± 1.3 | 10 | alpha0=0.413, lam0=14.2, lam_end=0.458 |
+| Neural gas far | 0.0285 ± 0.0043 | 0.0387 ± 0.0040 | 0.0380 ± 0.0046 | 0.0247 ± 0.0043 | 18.3 ± 3.1 | 10.8 ± 1.9 | 10 | alpha0=0.413, lam0=14.2, lam_end=0.458 |
+| Conscience forgy | 0.0289 ± 0.0048 | 0.0287 ± 0.0045 | 0.0319 ± 0.0053 | 0.0283 ± 0.0046 | 0.6 ± 1.1 | 0.8 ± 1.3 | 10 | alpha0=0.959, bias=86.8, beta=0.0109 |
+| Conscience far | 0.0325 ± 0.0053 | 0.0316 ± 0.0048 | 0.0355 ± 0.0053 | 0.0319 ± 0.0052 | 28.9 ± 1.4 | 30.6 ± 1.2 | 10 | alpha0=0.959, bias=86.8, beta=0.0109 |
 | SOM random (sigma0=3) | 0.0372 ± 0.0052 | 0.0430 ± 0.0049 | 0.0430 ± 0.0057 | 0.0337 ± 0.0048 | 29.4 ± 2.2 | 29.2 ± 3.1 | 10 | alpha0=0.226 |
 | Batch k-means kmeans++ | 0.0490 ± 0.0054 | 0.0245 ± 0.0042 | 0.0709 ± 0.0432 | 0.0473 ± 0.0063 | 0.0 ± 0.0 | 80.8 ± 5.2 | 9 | - |
+| FSCL far | 0.0507 ± 0.0057 | 0.0301 ± 0.0050 | 0.0579 ± 0.0078 | 0.0446 ± 0.0047 | 27.8 ± 0.0 | 74.2 ± 2.2 | 10 | alpha0=0.657 |
 | SOM random | 0.0526 ± 0.0055 | 0.0526 ± 0.0053 | 0.0535 ± 0.0058 | 0.0522 ± 0.0056 | 86.1 ± 2.5 | 86.9 ± 2.8 | 3 | alpha0=0.125 |
 | SOM far | 0.0529 ± 0.0056 | 0.0531 ± 0.0061 | 0.0533 ± 0.0058 | 0.0524 ± 0.0056 | 86.9 ± 2.2 | 87.5 ± 1.9 | 2 | alpha0=0.125 |
 | SOM kmeans++ | 0.0530 ± 0.0059 | 0.0246 ± 0.0042 | 0.0538 ± 0.0058 | 0.0528 ± 0.0059 | 0.0 ± 0.0 | 88.9 ± 0.0 | 7 | alpha0=0.0513 |
@@ -160,8 +284,36 @@ Selection criterion: mean QE over epochs 15..29 (mean over tuning seeds [100, 10
 | DHS-SOM forgy (gamma=0) | 0.0534 ± 0.0059 | 0.0316 ± 0.0031 | 0.0537 ± 0.0058 | 0.0534 ± 0.0058 | 19.2 ± 9.3 | 88.9 ± 0.0 | 0 | alpha0=0.0637, phi0=2.42e-05 |
 | DHS-SOM far | 0.0535 ± 0.0053 | 0.0518 ± 0.0069 | 0.0546 ± 0.0062 | 0.0523 ± 0.0051 | 76.1 ± 11.6 | 81.9 ± 10.7 | 3 | alpha0=0.522, phi0=0.00134, gamma=2.55 |
 | DHS-SOM far (gamma=0) | 0.0549 ± 0.0057 | 0.0534 ± 0.0058 | 0.0754 ± 0.0634 | 0.0534 ± 0.0058 | 87.5 ± 1.9 | 88.9 ± 0.0 | 0 | alpha0=0.0637, phi0=2.42e-05 |
+| FSCL forgy | 0.0556 ± 0.0072 | 0.0238 ± 0.0041 | 0.0933 ± 0.0533 | 0.0527 ± 0.0059 | 0.0 ± 0.0 | 88.6 ± 0.8 | 1 | alpha0=0.0629 |
 
-### Adaptive: score vs pull coefficient `phi`
+### C: search summary
+
+Score = mean QE over epochs 15..29, mean over the tuning seeds; 16 trial(s) per model, sorted by the median.
+
+| model | best | median | worst | defaults | trials better than the best SOM forgy trial |
+|---|---|---|---|---|---|
+| GNG-U | 0.0247 | 0.0322 | 0.6921 | 0.0300 | 11 of 16 |
+| SOM random (sigma0=3) | 0.0376 | 0.0382 | 0.0402 | 0.0385 | 16 of 16 |
+| Adaptive-nearest forgy | 0.0240 | 0.0387 | 0.0621 | 0.0250 | 14 of 16 |
+| Adaptive-nearest far | 0.0241 | 0.0393 | 0.0553 | 0.0261 | 14 of 16 |
+| Neural gas far | 0.0291 | 0.0436 | 0.0556 | 0.0473 | 13 of 16 |
+| Neural gas forgy | 0.0289 | 0.0439 | 0.0554 | 0.0474 | 13 of 16 |
+| FSCL far | 0.0498 | 0.0517 | 0.0546 | 0.0505 | 14 of 16 |
+| Conscience far | 0.0331 | 0.0524 | 0.1054 | 0.0499 | 11 of 16 |
+| SOM random | 0.0529 | 0.0533 | 0.0572 | 0.0543 | 10 of 16 |
+| SOM far | 0.0532 | 0.0536 | 0.0578 | 0.0548 | 8 of 16 |
+| Conscience forgy | 0.0292 | 0.0539 | 0.1133 | 0.0512 | 6 of 16 |
+| FSCL forgy | 0.0537 | 0.0547 | 0.0599 | 0.0562 | 0 of 16 |
+| SOM forgy | 0.0536 | 0.0549 | 0.0604 | 0.0567 | - |
+| SOM kmeans++ | 0.0536 | 0.0549 | 0.0604 | 0.0567 | 0 of 16 |
+| Adaptive-all forgy | 0.0244 | 0.0549 | 0.0680 | 0.0443 | 4 of 16 |
+| Adaptive-all far | 0.0247 | 0.0550 | 0.1184 | 0.0429 | 6 of 16 |
+| DHS-SOM forgy | 0.0537 | 0.0565 | 0.1738 | 0.0568 | 0 of 16 |
+| DHS-SOM far | 0.0531 | 0.0579 | 0.1771 | 0.0536 | 3 of 16 |
+| DHS-SOM forgy (gamma=0) | 0.0540 | 0.0642 | 0.6953 | 0.0578 | 0 of 16 |
+| DHS-SOM far (gamma=0) | 0.0540 | 0.0754 | 0.6957 | 0.0575 | 0 of 16 |
+
+### C: search log, Adaptive: score vs pull coefficient `phi`
 
 Score = mean QE over epochs 15..29, mean over the tuning seeds, one row per search trial. Best trial of `SOM forgy` for comparison: 0.0536.
 
@@ -184,7 +336,7 @@ Score = mean QE over epochs 15..29, mean over the tuning seeds, one row per sear
 | 0.644 | 0.181 | 0.0122 | 0.159 | 0.0255 | 0.0367 | 0.0255 | 0.0356 |
 | 0.997 | 0.125 | 0.00502 | 0.194 | 0.0241 | 0.0247 | 0.0240 | 0.0244 |
 
-### DHS-SOM: score vs initial pull `phi0`
+### C: search log, DHS-SOM: score vs initial pull `phi0`
 
 Score = mean QE over epochs 15..29, mean over the tuning seeds, one row per search trial. Best trial of `SOM forgy` for comparison: 0.0536.
 
@@ -207,7 +359,30 @@ Score = mean QE over epochs 15..29, mean over the tuning seeds, one row per sear
 | 0.0276 | 0.0656 | 0.538 | 0.1771 | 0.1738 |
 | 0.0428 | 0.181 | 0.294 | 0.1711 | 0.1700 |
 
-### DHS-SOM with a constant pull (gamma=0): score vs `phi0`
+### C: search log, Conscience: score vs bias factor `bias`
+
+Score = mean QE over epochs 15..29, mean over the tuning seeds, one row per search trial. Best trial of `SOM forgy` for comparison: 0.0536.
+
+| bias | alpha0 | beta | Conscience far | Conscience forgy |
+|---|---|---|---|---|
+| 0.102 | 0.173 | 0.000599 | 0.0531 | 0.0544 |
+| 0.13 | 0.0637 | 0.00287 | 0.0527 | 0.0537 |
+| 0.202 | 0.657 | 0.00912 | 0.0533 | 0.0579 |
+| 0.271 | 0.0629 | 0.00954 | 0.0521 | 0.0537 |
+| 0.325 | 0.125 | 0.00502 | 0.0511 | 0.0541 |
+| 1.43 | 0.66 | 0.00774 | 0.0484 | 0.0570 |
+| 10 | 0.5 | 0.0001 | 0.0499 | 0.0512 |
+| 15.9 | 0.257 | 0.00272 | 0.0431 | 0.0423 |
+| 37.9 | 0.0513 | 0.000622 | 0.1054 | 0.1133 |
+| 39.9 | 0.413 | 0.00221 | 0.0389 | 0.0363 |
+| 41.9 | 0.0656 | 0.00117 | 0.0745 | 0.0673 |
+| 86.8 | 0.959 | 0.0109 | 0.0331 | 0.0292 |
+| 188 | 0.302 | 0.00333 | 0.0729 | 0.0476 |
+| 199 | 0.181 | 0.0122 | 0.0827 | 0.0563 |
+| 227 | 0.522 | 0.00129 | 0.0444 | 0.0374 |
+| 337 | 0.226 | 0.00703 | 0.1026 | 0.0665 |
+
+### C: search log, DHS-SOM with a constant pull (gamma=0): score vs `phi0`
 
 Score = mean QE over epochs 15..29, mean over the tuning seeds, one row per search trial. Best trial of `SOM forgy` for comparison: 0.0536.
 
@@ -229,3 +404,334 @@ Score = mean QE over epochs 15..29, mean over the tuning seeds, one row per sear
 | 0.0214 | 0.257 | 0.3382 | 0.3346 |
 | 0.0276 | 0.0656 | 0.6957 | 0.6953 |
 | 0.0428 | 0.181 | 0.5812 | 0.5758 |
+
+## Scenario D. Neighborhood SOM, static
+
+Selection criterion: final QE (mean over tuning seeds [100, 101, 102]); evaluation seeds [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].
+
+| model | final QE | final TE % | final dead % | better than SOM forgy (seeds of 10) | selected hyperparameters |
+|---|---|---|---|---|---|
+| Adaptive-nearest forgy | 0.0449 ± 0.0010 | 20.5 ± 6.9 | 32.2 ± 4.3 | 8 | alpha0=0.0629, phi=0.0298, beta=0.00954, theta=0.451 |
+| Adaptive-nearest random | 0.0457 ± 0.0012 | 9.2 ± 8.7 | 33.9 ± 3.5 | 7 | alpha0=0.226, phi=0.0972, beta=0.00703, theta=0.135 |
+| SOM forgy | 0.0463 ± 0.0006 | 0.4 ± 0.3 | 41.1 ± 2.4 | - | alpha0=0.125 |
+| SOM random | 0.0469 ± 0.0013 | 0.8 ± 1.5 | 41.4 ± 3.8 | 4 | alpha0=0.302 |
+| DHS-SOM forgy | 0.0470 ± 0.0015 | 0.6 ± 1.0 | 43.1 ± 2.8 | 3 | alpha0=0.226, phi0=0.000627, gamma=1.49 |
+| DHS-SOM random | 0.0471 ± 0.0014 | 0.3 ± 0.7 | 38.9 ± 2.2 | 4 | alpha0=0.413, phi0=1.77e-05, gamma=0.0512 |
+| Conscience forgy | 0.0472 ± 0.0013 | 7.1 ± 5.7 | 37.5 ± 1.9 | 4 | alpha0=0.173, bias=0.102, beta=0.000599 |
+| Conscience random | 0.0473 ± 0.0010 | 2.8 ± 3.7 | 36.7 ± 4.9 | 3 | alpha0=0.173, bias=0.102, beta=0.000599 |
+| Adaptive-all forgy | 0.0482 ± 0.0010 | 0.5 ± 0.5 | 45.0 ± 2.4 | 0 | alpha0=0.522, phi=0.00777, beta=0.00129, theta=0.0208 |
+| Adaptive-all random | 0.0486 ± 0.0010 | 0.2 ± 0.2 | 45.8 ± 2.8 | 0 | alpha0=0.522, phi=0.00777, beta=0.00129, theta=0.0208 |
+
+### D: search summary
+
+Score = final QE, mean over the tuning seeds; 16 trial(s) per model, sorted by the median.
+
+| model | best | median | worst | defaults | trials better than the best SOM forgy trial |
+|---|---|---|---|---|---|
+| SOM random | 0.0457 | 0.0467 | 0.0482 | 0.0481 | 2 of 16 |
+| Adaptive-nearest random | 0.0450 | 0.0469 | 0.0734 | 0.0517 | 3 of 16 |
+| SOM forgy | 0.0458 | 0.0469 | 0.0481 | 0.0476 | - |
+| Adaptive-nearest forgy | 0.0446 | 0.0469 | 0.0709 | 0.0536 | 3 of 16 |
+| DHS-SOM forgy | 0.0466 | 0.0478 | 0.2846 | 0.0470 | 0 of 16 |
+| DHS-SOM random | 0.0460 | 0.0482 | 0.2846 | 0.0474 | 0 of 16 |
+| Adaptive-all forgy | 0.0478 | 0.0521 | 0.1450 | 0.0537 | 0 of 16 |
+| Adaptive-all random | 0.0491 | 0.0527 | 0.1798 | 0.0527 | 0 of 16 |
+| Conscience random | 0.0459 | 0.0972 | 0.3389 | 0.0598 | 0 of 16 |
+| Conscience forgy | 0.0484 | 0.1041 | 0.3446 | 0.0506 | 0 of 16 |
+
+### D: search log, Adaptive: score vs pull coefficient `phi`
+
+Score = final QE, mean over the tuning seeds, one row per search trial. Best trial of `SOM forgy` for comparison: 0.0458.
+
+| phi | alpha0 | beta | theta | Adaptive-nearest random | Adaptive-all random | Adaptive-nearest forgy | Adaptive-all forgy |
+|---|---|---|---|---|---|---|---|
+| 0.00108 | 0.959 | 0.0109 | 0.0705 | 0.0478 | 0.0498 | 0.0488 | 0.0491 |
+| 0.00117 | 0.0637 | 0.00287 | 0.0677 | 0.0463 | 0.0499 | 0.0467 | 0.0491 |
+| 0.00364 | 0.257 | 0.00272 | 0.13 | 0.0465 | 0.0492 | 0.0454 | 0.0486 |
+| 0.00727 | 0.302 | 0.00333 | 0.354 | 0.0466 | 0.0527 | 0.0459 | 0.0525 |
+| 0.00777 | 0.522 | 0.00129 | 0.0208 | 0.0471 | 0.0491 | 0.0469 | 0.0478 |
+| 0.0298 | 0.0629 | 0.00954 | 0.451 | 0.0453 | 0.1798 | 0.0446 | 0.1450 |
+| 0.0392 | 0.0656 | 0.00117 | 0.0134 | 0.0467 | 0.0519 | 0.0459 | 0.0517 |
+| 0.0972 | 0.226 | 0.00703 | 0.135 | 0.0450 | 0.0534 | 0.0456 | 0.0529 |
+| 0.11 | 0.413 | 0.00221 | 0.0383 | 0.0457 | 0.0527 | 0.0465 | 0.0516 |
+| 0.19 | 0.657 | 0.00912 | 0.0273 | 0.0479 | 0.0561 | 0.0475 | 0.0546 |
+| 0.26 | 0.173 | 0.000599 | 0.0449 | 0.0464 | 0.0501 | 0.0469 | 0.0487 |
+| 0.426 | 0.0513 | 0.000622 | 0.152 | 0.0547 | 0.0497 | 0.0582 | 0.0494 |
+| 0.5 | 0.5 | 0.00556 | 0.1 | 0.0517 | 0.0527 | 0.0536 | 0.0537 |
+| 0.559 | 0.66 | 0.00774 | 0.445 | 0.0500 | 0.0557 | 0.0494 | 0.0562 |
+| 0.644 | 0.181 | 0.0122 | 0.159 | 0.0734 | 0.0549 | 0.0670 | 0.0544 |
+| 0.997 | 0.125 | 0.00502 | 0.194 | 0.0729 | 0.0765 | 0.0709 | 0.0710 |
+
+### D: search log, DHS-SOM: score vs initial pull `phi0`
+
+Score = final QE, mean over the tuning seeds, one row per search trial. Best trial of `SOM forgy` for comparison: 0.0458.
+
+| phi0 | alpha0 | gamma | DHS-SOM random | DHS-SOM forgy |
+|---|---|---|---|---|
+| 1.77e-05 | 0.413 | 0.0512 | 0.0460 | 0.0469 |
+| 2.42e-05 | 0.0637 | 0.079 | 0.0472 | 0.0468 |
+| 3.88e-05 | 0.657 | 0.966 | 0.0467 | 0.0479 |
+| 5.18e-05 | 0.0513 | 1.5 | 0.0467 | 0.0470 |
+| 0.0005 | 0.5 | 0.5 | 0.0474 | 0.0470 |
+| 0.000606 | 0.0629 | 1.35 | 0.0475 | 0.0476 |
+| 0.000627 | 0.226 | 1.49 | 0.0465 | 0.0466 |
+| 0.000958 | 0.959 | 1.48 | 0.0488 | 0.0484 |
+| 0.00134 | 0.522 | 2.55 | 0.0478 | 0.0472 |
+| 0.00141 | 0.125 | 1.02 | 0.0486 | 0.0477 |
+| 0.0032 | 0.66 | 0.0892 | 0.0572 | 0.0569 |
+| 0.00339 | 0.302 | 0.64 | 0.0495 | 0.0495 |
+| 0.0136 | 0.173 | 3.26 | 0.0512 | 0.0510 |
+| 0.0214 | 0.257 | 0.364 | 0.1166 | 0.1165 |
+| 0.0276 | 0.0656 | 0.538 | 0.2846 | 0.2846 |
+| 0.0428 | 0.181 | 0.294 | 0.2801 | 0.2804 |
+
+### D: search log, Conscience: score vs bias factor `bias`
+
+Score = final QE, mean over the tuning seeds, one row per search trial. Best trial of `SOM forgy` for comparison: 0.0458.
+
+| bias | alpha0 | beta | Conscience random | Conscience forgy |
+|---|---|---|---|---|
+| 0.102 | 0.173 | 0.000599 | 0.0459 | 0.0484 |
+| 0.13 | 0.0637 | 0.00287 | 0.0500 | 0.0491 |
+| 0.202 | 0.657 | 0.00912 | 0.0505 | 0.0508 |
+| 0.271 | 0.0629 | 0.00954 | 0.0494 | 0.0504 |
+| 0.325 | 0.125 | 0.00502 | 0.0500 | 0.0492 |
+| 1.43 | 0.66 | 0.00774 | 0.0514 | 0.0551 |
+| 10 | 0.5 | 0.0001 | 0.0598 | 0.0506 |
+| 15.9 | 0.257 | 0.00272 | 0.0934 | 0.0698 |
+| 37.9 | 0.0513 | 0.000622 | 0.1289 | 0.1384 |
+| 39.9 | 0.413 | 0.00221 | 0.1010 | 0.1471 |
+| 41.9 | 0.0656 | 0.00117 | 0.1071 | 0.1644 |
+| 86.8 | 0.959 | 0.0109 | 0.2193 | 0.1841 |
+| 188 | 0.302 | 0.00333 | 0.3389 | 0.2717 |
+| 199 | 0.181 | 0.0122 | 0.1813 | 0.2353 |
+| 227 | 0.522 | 0.00129 | 0.2033 | 0.1905 |
+| 337 | 0.226 | 0.00703 | 0.2917 | 0.3446 |
+
+## Scenario E. Neighborhood SOM, distribution shift
+
+Selection criterion: mean QE over epochs 15..29 (mean over tuning seeds [100, 101, 102]); evaluation seeds [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].
+
+| model | post-shift mean QE (15..29) | QE @14 (pre-shift) | QE @15 | final QE (@29) | TE % @14 | final TE % | dead % @14 | final dead % | better than SOM forgy (seeds of 10) | selected hyperparameters |
+|---|---|---|---|---|---|---|---|---|---|---|
+| SOM random | 0.0372 ± 0.0052 | 0.0430 ± 0.0049 | 0.0430 ± 0.0057 | 0.0337 ± 0.0048 | 0.7 ± 0.4 | 4.6 ± 1.8 | 29.4 ± 2.2 | 29.2 ± 3.1 | 4 | alpha0=0.226 |
+| Adaptive-nearest random | 0.0373 ± 0.0048 | 0.0419 ± 0.0048 | 0.0458 ± 0.0051 | 0.0334 ± 0.0047 | 0.9 ± 0.8 | 12.8 ± 4.5 | 26.4 ± 1.9 | 17.2 ± 6.4 | 5 | alpha0=0.0629, phi=0.0298, beta=0.00954, theta=0.451 |
+| SOM forgy | 0.0373 ± 0.0051 | 0.0433 ± 0.0051 | 0.0423 ± 0.0056 | 0.0340 ± 0.0051 | 0.3 ± 0.5 | 3.5 ± 1.8 | 30.6 ± 2.5 | 28.6 ± 1.8 | - | alpha0=0.226 |
+| Adaptive-nearest forgy | 0.0373 ± 0.0048 | 0.0430 ± 0.0049 | 0.0423 ± 0.0049 | 0.0345 ± 0.0051 | 1.5 ± 1.0 | 9.8 ± 4.9 | 27.8 ± 2.5 | 20.0 ± 3.0 | 4 | alpha0=0.226, phi=0.0972, beta=0.00703, theta=0.135 |
+| DHS-SOM random | 0.0373 ± 0.0050 | 0.0436 ± 0.0043 | 0.0423 ± 0.0052 | 0.0336 ± 0.0048 | 1.1 ± 0.8 | 4.0 ± 2.5 | 28.9 ± 2.2 | 28.3 ± 3.0 | 5 | alpha0=0.226, phi0=0.000627, gamma=1.49 |
+| Adaptive-all forgy | 0.0382 ± 0.0054 | 0.0451 ± 0.0053 | 0.0438 ± 0.0059 | 0.0346 ± 0.0061 | 1.4 ± 1.3 | 3.6 ± 1.5 | 28.1 ± 2.9 | 28.1 ± 3.2 | 1 | alpha0=0.522, phi=0.00777, beta=0.00129, theta=0.0208 |
+| Adaptive-all random | 0.0384 ± 0.0050 | 0.0442 ± 0.0054 | 0.0429 ± 0.0053 | 0.0342 ± 0.0049 | 1.7 ± 1.4 | 3.8 ± 1.8 | 29.2 ± 3.8 | 28.6 ± 3.1 | 0 | alpha0=0.522, phi=0.00777, beta=0.00129, theta=0.0208 |
+| DHS-SOM forgy | 0.0385 ± 0.0044 | 0.0426 ± 0.0052 | 0.0471 ± 0.0045 | 0.0345 ± 0.0046 | 0.2 ± 0.2 | 3.5 ± 1.0 | 31.1 ± 1.7 | 28.3 ± 4.3 | 1 | alpha0=0.0637, phi0=2.42e-05, gamma=0.079 |
+| Conscience forgy | 0.0403 ± 0.0043 | 0.0446 ± 0.0056 | 0.0458 ± 0.0057 | 0.0373 ± 0.0045 | 5.7 ± 5.9 | 11.9 ± 9.8 | 27.8 ± 4.1 | 25.3 ± 3.6 | 0 | alpha0=0.173, bias=0.102, beta=0.000599 |
+| Conscience random | 0.0407 ± 0.0043 | 0.0456 ± 0.0051 | 0.0456 ± 0.0045 | 0.0380 ± 0.0041 | 4.5 ± 5.6 | 10.5 ± 5.0 | 27.8 ± 3.3 | 25.6 ± 3.9 | 0 | alpha0=0.173, bias=0.102, beta=0.000599 |
+
+### E: search summary
+
+Score = mean QE over epochs 15..29, mean over the tuning seeds; 16 trial(s) per model, sorted by the median.
+
+| model | best | median | worst | defaults | trials better than the best SOM forgy trial |
+|---|---|---|---|---|---|
+| SOM forgy | 0.0374 | 0.0381 | 0.0402 | 0.0386 | - |
+| SOM random | 0.0376 | 0.0382 | 0.0402 | 0.0385 | 0 of 16 |
+| Adaptive-nearest random | 0.0376 | 0.0387 | 0.0501 | 0.0406 | 0 of 16 |
+| Adaptive-nearest forgy | 0.0372 | 0.0388 | 0.0500 | 0.0405 | 1 of 16 |
+| DHS-SOM random | 0.0379 | 0.0391 | 0.1741 | 0.0384 | 0 of 16 |
+| DHS-SOM forgy | 0.0381 | 0.0392 | 0.1738 | 0.0391 | 0 of 16 |
+| Adaptive-all forgy | 0.0388 | 0.0433 | 0.1102 | 0.0414 | 0 of 16 |
+| Adaptive-all random | 0.0386 | 0.0438 | 0.2070 | 0.0431 | 0 of 16 |
+| Conscience forgy | 0.0410 | 0.0481 | 0.0978 | 0.0446 | 0 of 16 |
+| Conscience random | 0.0414 | 0.0507 | 0.0953 | 0.0441 | 0 of 16 |
+
+### E: search log, Adaptive: score vs pull coefficient `phi`
+
+Score = mean QE over epochs 15..29, mean over the tuning seeds, one row per search trial. Best trial of `SOM forgy` for comparison: 0.0374.
+
+| phi | alpha0 | beta | theta | Adaptive-nearest random | Adaptive-all random | Adaptive-nearest forgy | Adaptive-all forgy |
+|---|---|---|---|---|---|---|---|
+| 0.00108 | 0.959 | 0.0109 | 0.0705 | 0.0405 | 0.0401 | 0.0403 | 0.0402 |
+| 0.00117 | 0.0637 | 0.00287 | 0.0677 | 0.0385 | 0.0396 | 0.0377 | 0.0402 |
+| 0.00364 | 0.257 | 0.00272 | 0.13 | 0.0378 | 0.0395 | 0.0375 | 0.0392 |
+| 0.00727 | 0.302 | 0.00333 | 0.354 | 0.0381 | 0.0429 | 0.0379 | 0.0431 |
+| 0.00777 | 0.522 | 0.00129 | 0.0208 | 0.0385 | 0.0386 | 0.0387 | 0.0388 |
+| 0.0298 | 0.0629 | 0.00954 | 0.451 | 0.0376 | 0.2070 | 0.0376 | 0.1102 |
+| 0.0392 | 0.0656 | 0.00117 | 0.0134 | 0.0397 | 0.0445 | 0.0384 | 0.0445 |
+| 0.0972 | 0.226 | 0.00703 | 0.135 | 0.0378 | 0.0529 | 0.0372 | 0.0502 |
+| 0.11 | 0.413 | 0.00221 | 0.0383 | 0.0383 | 0.0453 | 0.0389 | 0.0415 |
+| 0.19 | 0.657 | 0.00912 | 0.0273 | 0.0388 | 0.0416 | 0.0398 | 0.0457 |
+| 0.26 | 0.173 | 0.000599 | 0.0449 | 0.0380 | 0.0406 | 0.0381 | 0.0393 |
+| 0.426 | 0.0513 | 0.000622 | 0.152 | 0.0425 | 0.0462 | 0.0424 | 0.0434 |
+| 0.5 | 0.5 | 0.00556 | 0.1 | 0.0406 | 0.0431 | 0.0405 | 0.0414 |
+| 0.559 | 0.66 | 0.00774 | 0.445 | 0.0402 | 0.0619 | 0.0403 | 0.0574 |
+| 0.644 | 0.181 | 0.0122 | 0.159 | 0.0488 | 0.0603 | 0.0477 | 0.0650 |
+| 0.997 | 0.125 | 0.00502 | 0.194 | 0.0501 | 0.0507 | 0.0500 | 0.0494 |
+
+### E: search log, DHS-SOM: score vs initial pull `phi0`
+
+Score = mean QE over epochs 15..29, mean over the tuning seeds, one row per search trial. Best trial of `SOM forgy` for comparison: 0.0374.
+
+| phi0 | alpha0 | gamma | DHS-SOM random | DHS-SOM forgy |
+|---|---|---|---|---|
+| 1.77e-05 | 0.413 | 0.0512 | 0.0383 | 0.0386 |
+| 2.42e-05 | 0.0637 | 0.079 | 0.0389 | 0.0381 |
+| 3.88e-05 | 0.657 | 0.966 | 0.0390 | 0.0394 |
+| 5.18e-05 | 0.0513 | 1.5 | 0.0389 | 0.0390 |
+| 0.0005 | 0.5 | 0.5 | 0.0384 | 0.0391 |
+| 0.000606 | 0.0629 | 1.35 | 0.0392 | 0.0387 |
+| 0.000627 | 0.226 | 1.49 | 0.0379 | 0.0383 |
+| 0.000958 | 0.959 | 1.48 | 0.0402 | 0.0404 |
+| 0.00134 | 0.522 | 2.55 | 0.0387 | 0.0386 |
+| 0.00141 | 0.125 | 1.02 | 0.0385 | 0.0388 |
+| 0.0032 | 0.66 | 0.0892 | 0.0462 | 0.0460 |
+| 0.00339 | 0.302 | 0.64 | 0.0404 | 0.0405 |
+| 0.0136 | 0.173 | 3.26 | 0.0429 | 0.0415 |
+| 0.0214 | 0.257 | 0.364 | 0.0781 | 0.0779 |
+| 0.0276 | 0.0656 | 0.538 | 0.1741 | 0.1738 |
+| 0.0428 | 0.181 | 0.294 | 0.1706 | 0.1700 |
+
+### E: search log, Conscience: score vs bias factor `bias`
+
+Score = mean QE over epochs 15..29, mean over the tuning seeds, one row per search trial. Best trial of `SOM forgy` for comparison: 0.0374.
+
+| bias | alpha0 | beta | Conscience random | Conscience forgy |
+|---|---|---|---|---|
+| 0.102 | 0.173 | 0.000599 | 0.0414 | 0.0410 |
+| 0.13 | 0.0637 | 0.00287 | 0.0441 | 0.0440 |
+| 0.202 | 0.657 | 0.00912 | 0.0434 | 0.0439 |
+| 0.271 | 0.0629 | 0.00954 | 0.0456 | 0.0457 |
+| 0.325 | 0.125 | 0.00502 | 0.0452 | 0.0459 |
+| 1.43 | 0.66 | 0.00774 | 0.0451 | 0.0444 |
+| 10 | 0.5 | 0.0001 | 0.0441 | 0.0446 |
+| 15.9 | 0.257 | 0.00272 | 0.0471 | 0.0463 |
+| 37.9 | 0.0513 | 0.000622 | 0.0863 | 0.0750 |
+| 39.9 | 0.413 | 0.00221 | 0.0551 | 0.0499 |
+| 41.9 | 0.0656 | 0.00117 | 0.0783 | 0.0577 |
+| 86.8 | 0.959 | 0.0109 | 0.0543 | 0.0570 |
+| 188 | 0.302 | 0.00333 | 0.0754 | 0.0972 |
+| 199 | 0.181 | 0.0122 | 0.0709 | 0.0574 |
+| 227 | 0.522 | 0.00129 | 0.0908 | 0.0978 |
+| 337 | 0.226 | 0.00703 | 0.0953 | 0.0859 |
+
+## Sensitivity of the adaptive variant
+
+### A: sweep of `phi`
+
+final QE (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| phi | Adaptive-nearest far | Adaptive-all far | Adaptive-nearest forgy | Adaptive-all forgy |
+|---|---|---|---|---|
+| 0.05 | 0.0395 ± 0.0007 (dead 38.9%) | 0.0534 ± 0.0006 (dead 76.9%) | 0.0333 ± 0.0012 (dead 9.2%) | 0.0378 ± 0.0017 (dead 33.6%) |
+| 0.1 | 0.0389 ± 0.0007 (dead 38.1%) | 0.0531 ± 0.0009 (dead 76.4%) | 0.0334 ± 0.0012 (dead 11.1%) | 0.0378 ± 0.0017 (dead 33.6%) |
+| 0.2 | 0.0384 ± 0.0006 (dead 36.1%) | 0.0534 ± 0.0006 (dead 76.9%) | 0.0325 ± 0.0011 (dead 10.0%) | 0.0378 ± 0.0017 (dead 33.6%) |
+| 0.4 | 0.0376 ± 0.0005 (dead 33.1%) | 0.0534 ± 0.0006 (dead 76.9%) | 0.0320 ± 0.0007 (dead 7.2%) | 0.0378 ± 0.0017 (dead 33.3%) |
+| 0.6 | 0.0357 ± 0.0009 (dead 25.8%) | 0.0513 ± 0.0016 (dead 72.2%) | 0.0317 ± 0.0006 (dead 5.8%) | 0.0376 ± 0.0018 (dead 32.8%) |
+| 0.8 | 0.0315 ± 0.0008 (dead 2.5%) | 0.0384 ± 0.0011 (dead 33.1%) | 0.0314 ± 0.0006 (dead 2.2%) | 0.0349 ± 0.0012 (dead 22.8%) |
+| 0.9 | 0.0312 ± 0.0007 (dead 0.0%) | 0.0325 ± 0.0007 (dead 8.9%) | 0.0312 ± 0.0007 (dead 0.6%) | 0.0319 ± 0.0011 (dead 6.1%) |
+| 1 | 0.0308 ± 0.0007 (dead 0.0%) | 0.0309 ± 0.0009 (dead 0.0%) | 0.0309 ± 0.0006 (dead 0.0%) | 0.0308 ± 0.0006 (dead 0.0%) |
+
+### A: sweep of `beta`
+
+final QE (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| beta | Adaptive-nearest forgy |
+|---|---|
+| 0.000556 | 0.0316 ± 0.0011 (dead 0.0%) |
+| 0.00139 | 0.0310 ± 0.0009 (dead 0.0%) |
+| 0.00278 | 0.0308 ± 0.0009 (dead 0.0%) |
+| 0.00556 | 0.0311 ± 0.0006 (dead 0.0%) |
+| 0.0139 | 0.0343 ± 0.0004 (dead 0.0%) |
+| 0.0278 | 0.0369 ± 0.0017 (dead 0.0%) |
+
+### A: sweep of `theta`
+
+final QE (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| theta | Adaptive-nearest forgy |
+|---|---|
+| 0.01 | 0.0320 ± 0.0009 (dead 0.0%) |
+| 0.03 | 0.0316 ± 0.0008 (dead 0.0%) |
+| 0.1 | 0.0306 ± 0.0006 (dead 0.0%) |
+| 0.2 | 0.0308 ± 0.0006 (dead 0.0%) |
+| 0.3 | 0.0317 ± 0.0008 (dead 0.0%) |
+| 0.5 | 0.0337 ± 0.0008 (dead 0.0%) |
+
+### B: sweep of `phi`
+
+final test QE (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| phi | Adaptive-nearest far | Adaptive-all far | Adaptive-nearest forgy | Adaptive-all forgy |
+|---|---|---|---|---|
+| 0.05 | 0.0418 ± 0.0006 (dead 38.1%) | 0.0535 ± 0.0010 (dead 75.8%) | 0.0356 ± 0.0007 (dead 9.2%) | 0.0430 ± 0.0013 (dead 43.1%) |
+| 0.1 | 0.0416 ± 0.0008 (dead 36.9%) | 0.0540 ± 0.0004 (dead 77.2%) | 0.0357 ± 0.0009 (dead 10.0%) | 0.0430 ± 0.0013 (dead 43.3%) |
+| 0.2 | 0.0411 ± 0.0004 (dead 34.4%) | 0.0542 ± 0.0004 (dead 77.5%) | 0.0352 ± 0.0005 (dead 8.6%) | 0.0430 ± 0.0013 (dead 43.3%) |
+| 0.4 | 0.0404 ± 0.0003 (dead 32.5%) | 0.0542 ± 0.0004 (dead 77.5%) | 0.0350 ± 0.0009 (dead 5.6%) | 0.0430 ± 0.0013 (dead 43.1%) |
+| 0.6 | 0.0379 ± 0.0010 (dead 21.4%) | 0.0517 ± 0.0014 (dead 70.3%) | 0.0348 ± 0.0004 (dead 4.2%) | 0.0428 ± 0.0013 (dead 42.2%) |
+| 0.8 | 0.0342 ± 0.0005 (dead 2.5%) | 0.0413 ± 0.0013 (dead 34.2%) | 0.0344 ± 0.0007 (dead 1.7%) | 0.0396 ± 0.0012 (dead 28.3%) |
+| 0.9 | 0.0339 ± 0.0006 (dead 0.0%) | 0.0364 ± 0.0010 (dead 12.5%) | 0.0340 ± 0.0009 (dead 0.6%) | 0.0359 ± 0.0017 (dead 9.2%) |
+| 1 | 0.0336 ± 0.0007 (dead 0.0%) | 0.0338 ± 0.0007 (dead 0.0%) | 0.0338 ± 0.0007 (dead 0.0%) | 0.0338 ± 0.0006 (dead 0.3%) |
+
+### B: sweep of `beta`
+
+final test QE (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| beta | Adaptive-nearest forgy |
+|---|---|
+| 0.000556 | 0.0342 ± 0.0006 (dead 0.0%) |
+| 0.00139 | 0.0333 ± 0.0003 (dead 0.0%) |
+| 0.00278 | 0.0331 ± 0.0005 (dead 0.0%) |
+| 0.00556 | 0.0339 ± 0.0006 (dead 0.0%) |
+| 0.0139 | 0.0361 ± 0.0009 (dead 0.0%) |
+| 0.0278 | 0.0391 ± 0.0010 (dead 0.0%) |
+
+### B: sweep of `theta`
+
+final test QE (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| theta | Adaptive-nearest forgy |
+|---|---|
+| 0.01 | 0.0342 ± 0.0004 (dead 0.0%) |
+| 0.03 | 0.0339 ± 0.0007 (dead 0.0%) |
+| 0.1 | 0.0332 ± 0.0004 (dead 0.0%) |
+| 0.2 | 0.0340 ± 0.0010 (dead 0.0%) |
+| 0.3 | 0.0342 ± 0.0007 (dead 0.0%) |
+| 0.5 | 0.0368 ± 0.0009 (dead 0.0%) |
+
+### C: sweep of `phi`
+
+mean QE over epochs 15..29 (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| phi | Adaptive-nearest far | Adaptive-all far | Adaptive-nearest forgy | Adaptive-all forgy |
+|---|---|---|---|---|
+| 0.05 | 0.0439 ± 0.0097 (dead 56.1%) | 0.0560 ± 0.0114 (dead 88.9%) | 0.0391 ± 0.0097 (dead 32.8%) | 0.0534 ± 0.0060 (dead 88.9%) |
+| 0.1 | 0.0347 ± 0.0046 (dead 34.7%) | 0.0534 ± 0.0060 (dead 88.9%) | 0.0307 ± 0.0051 (dead 12.2%) | 0.0534 ± 0.0060 (dead 88.9%) |
+| 0.2 | 0.0291 ± 0.0048 (dead 25.0%) | 0.0532 ± 0.0060 (dead 88.6%) | 0.0264 ± 0.0050 (dead 4.4%) | 0.0533 ± 0.0060 (dead 88.6%) |
+| 0.4 | 0.0263 ± 0.0046 (dead 15.3%) | 0.0512 ± 0.0056 (dead 85.3%) | 0.0247 ± 0.0043 (dead 3.3%) | 0.0514 ± 0.0059 (dead 85.0%) |
+| 0.6 | 0.0243 ± 0.0043 (dead 2.5%) | 0.0409 ± 0.0047 (dead 62.5%) | 0.0243 ± 0.0043 (dead 2.2%) | 0.0402 ± 0.0030 (dead 60.6%) |
+| 0.8 | 0.0240 ± 0.0043 (dead 1.7%) | 0.0313 ± 0.0047 (dead 29.2%) | 0.0240 ± 0.0043 (dead 1.4%) | 0.0312 ± 0.0036 (dead 29.2%) |
+| 0.9 | 0.0238 ± 0.0043 (dead 0.3%) | 0.0273 ± 0.0043 (dead 7.5%) | 0.0239 ± 0.0044 (dead 0.3%) | 0.0277 ± 0.0038 (dead 10.3%) |
+| 1 | 0.0237 ± 0.0043 (dead 0.0%) | 0.0245 ± 0.0043 (dead 0.0%) | 0.0238 ± 0.0044 (dead 0.0%) | 0.0244 ± 0.0044 (dead 0.3%) |
+
+### C: sweep of `beta`
+
+mean QE over epochs 15..29 (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| beta | Adaptive-nearest forgy |
+|---|---|
+| 0.000556 | 0.0293 ± 0.0046 (dead 0.0%) |
+| 0.00139 | 0.0255 ± 0.0045 (dead 0.0%) |
+| 0.00278 | 0.0239 ± 0.0045 (dead 0.0%) |
+| 0.00556 | 0.0237 ± 0.0042 (dead 0.0%) |
+| 0.0139 | 0.0253 ± 0.0045 (dead 0.0%) |
+| 0.0278 | 0.0269 ± 0.0048 (dead 0.3%) |
+
+### C: sweep of `theta`
+
+mean QE over epochs 15..29 (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| theta | Adaptive-nearest forgy |
+|---|---|
+| 0.01 | 0.0257 ± 0.0045 (dead 0.0%) |
+| 0.03 | 0.0247 ± 0.0044 (dead 0.0%) |
+| 0.1 | 0.0237 ± 0.0043 (dead 0.0%) |
+| 0.2 | 0.0237 ± 0.0043 (dead 0.0%) |
+| 0.3 | 0.0241 ± 0.0043 (dead 0.0%) |
+| 0.5 | 0.0254 ± 0.0044 (dead 0.0%) |
