@@ -30,9 +30,9 @@ in the tables below).
    0.0322 / 0.0318). The best recovery mechanisms (GNG-U 0.0307, adaptive variant
    0.0308–0.0309) improve on that by 3–5%, and only when tuned: with a poorly
    chosen gate the adaptive variant is up to 15% *worse* than the plain SOM.
-2. **Distribution shift: a recovery mechanism is required, and most of them fail.**
-   After an abrupt shift every model without recovery keeps about 4 live nodes out
-   of 36 (81–89% dead), whatever its initialization. FSCL does not recover either,
+2. **Shift onto new, separate clusters: a recovery mechanism is required, and
+   most of them fail.** After an abrupt shift every model without recovery keeps
+   about 4 live nodes out of 36 (81–89% dead), whatever its initialization. FSCL does not recover either,
    conscience learning and neural gas recover partially, and only two mechanisms
    return to 0% dead at the error of an oracle that re-seeds k-means at the shift
    (0.0241): the adaptive variant (0.0238) and GNG-U (0.0241).
@@ -57,6 +57,16 @@ in the tables below).
    quantization error without damaging the topology: the re-seeding configuration
    that wins in the WTA regime raises the topographic error from under 1% to over
    90%.
+7. **The dead-unit problem needs disjoint support; on overlapping and real data
+   it largely disappears** (scenarios F–L). A gradual shift between separate
+   clusters kills as many units as an abrupt one (89%), and the same two
+   mechanisms recover. But when the new data overlaps the old — overlapping
+   clusters, or the two halves of a photograph as colors or as 16-D patches — a
+   shift kills 18%, 4% and 1% of the units, and the adaptive variant gains 13%, 8%
+   and nothing over the plain SOM. On stationary overlapping or real data no
+   mechanism beats a plain SOM with k-means++ seeding by more than 1%. On the
+   image data the best model is neural gas, which does not detect dead units at
+   all: it updates every unit on every sample.
 
 ## Background
 
@@ -160,24 +170,30 @@ and its simplifications. The ones that matter for reading the results:
 | `dhs_som.py` | `DHSSOM` (original rule) and `AdaptiveDHSSOM` (win-frequency-gated pull) |
 | `kmeans.py` | `BatchKMeans` — Lloyd's algorithm with `k = n_nodes`, same interface |
 | `baselines.py` | `ConscienceSOM`, `FSCLSOM`, `NeuralGas`, `GNGU` |
-| `scenarios.py` | Scenarios A–E, random search, multi-seed evaluation, sensitivity sweeps, tables, figures |
+| `scenarios.py` | Scenarios A–L, random search, multi-seed evaluation, sensitivity sweeps, tables, figures |
 | `experiments.py` | Entry point: original single-seed comparison + all scenarios + sweeps |
 | `results/` | Output of `experiments.py`: `tables.md`, `results.json`, `*.png` |
 
 ## Run
 
 ```bash
-python experiments.py                 # everything: original comparison, scenarios A-E, sweeps
+python experiments.py                 # everything: original comparison, scenarios A-L, sweeps
 python experiments.py --only legacy   # original single-seed comparison -> comparison.png
-python experiments.py --only C        # a single scenario (A, B, C, D or E)
-python experiments.py --only S        # sensitivity sweeps (uses the A, B, C results in results/)
+python experiments.py --only C        # a single scenario (A ... L)
+python experiments.py --only F G S    # several parts; S = sensitivity sweeps of the
+                                      # scenarios named with it (of all scenarios if alone)
 python experiments.py --replot        # rebuild tables/figures from results/results.json
 python som.py                         # baseline demo (10x10 grid, RGB color data)
 ```
 
-Requires Python 3.10+, `numpy`, `matplotlib` (no other dependencies). The full run
-trains about 5,800 models and took about one hour on a 4-core laptop; it is
-deterministic and independent of `--jobs`. `--trials` and `--seeds` shrink the
+Requires Python 3.10+, `numpy`, `matplotlib` (no other dependencies). With
+`--only`, the parts that are run replace their entries in `results/results.json`
+and everything else is kept. The full run trains about 11,900 models; the
+committed results took about 100 minutes on a 4-core laptop (A–E with their
+sweeps: 61 minutes, F–L with their sweeps: 39 minutes). It is deterministic and
+independent of `--jobs`. Scenarios I–L read the photograph that ships with
+matplotlib (`sample_data/grace_hopper.jpg`); their numbers depend on that file
+and on its JPEG decoding. `--trials` and `--seeds` shrink the
 search budget and the number of evaluation seeds for a quick look (the committed
 results use the defaults).
 
@@ -236,6 +252,13 @@ placed where there is no data, not "far" initialization as such.
 | **C. Shift** | WTA | epochs 0–14: 4 of the 8 clusters; epochs 15–29: the other 4. The 4/4 split is drawn at random per seed | the first-phase data | the data of the current phase |
 | **D. Neighborhood, static** | lattice (`sigma0=3`, decaying to 1) | as A | as A | as A |
 | **E. Neighborhood, shift** | lattice | as C | as C | as C |
+| **F. Overlap, static** | WTA | as A with cluster std 0.25 instead of 0.05 (not clipped to the unit cube) | as A | as A |
+| **G. Overlap, shift** | WTA | as C with cluster std 0.25 | as C | as C |
+| **H. Gradual shift** | WTA | the 4/4 split of C, cross-faded: the share of the new clusters grows by 10% per epoch from epoch 10 and is 100% from epoch 19; fresh block every epoch | the first block | a separate block from the mixture of the current epoch |
+| **I. Image colors, stream** | WTA | as B, samples are RGB pixels of a 600×512 photograph | the first 64 samples | 2,000 held-out pixels |
+| **J. Image colors, shift** | WTA | pixels of one half (top or bottom, order drawn per seed) for epochs 0–14, of the other half for epochs 15–29 | the first 64 samples | 2,000 held-out pixels of the current half |
+| **K. Image patches, stream** | WTA | as I with 4×4 grayscale patches (16-D) | as I | as I |
+| **L. Image patches, shift** | WTA | as J with 4×4 grayscale patches | as J | as J |
 
 - **Models, WTA regime (A, B, C)**: standard SOM × {random, far, forgy, kmeans++};
   DHS-SOM, `AdaptiveDHSSOM` (both pull modes), conscience, FSCL and neural gas ×
@@ -244,6 +267,11 @@ placed where there is no data, not "far" initialization as such.
   (`sigma0=3`); for C only, DHS-SOM with `gamma=0` (a pull that never decays) and
   batch k-means re-seeded on the new data at the shift (an oracle that knows when
   the shift happens).
+- **Models, generalization (F–L)**: the models with a data-driven initialization
+  only — SOM × {forgy, kmeans++}, DHS-SOM, `AdaptiveDHSSOM` (both pull modes),
+  conscience, FSCL and neural gas with Forgy initialization, GNG-U, batch k-means,
+  the SOM with `sigma0=3`, and for the abrupt shifts (G, J, L) the oracle
+  re-initialization.
 - **Models, neighborhood regime (D, E)**: SOM, DHS-SOM, `AdaptiveDHSSOM` (both pull
   modes) and conscience × {random, forgy}, all with `sigma0=3`. FSCL, neural gas
   and GNG-U are left out: they have no lattice whose ordering could be measured.
@@ -251,8 +279,8 @@ placed where there is no data, not "far" initialization as such.
   scenario (trial 0 = its defaults, 15 log-uniform draws), scored on tuning seeds
   100–102. Models that share a hyperparameter are tried on the same values of it.
   Batch k-means has nothing to tune. `sigma0` is part of the regime and not tuned.
-- **Selection criterion**: final QE (A, D), final test QE (B), mean QE over the
-  post-shift epochs 15–29 (C, E). Topographic error is reported but never used for
+- **Selection criterion**: final QE (A, D, F), final test QE (B, I, K), mean QE
+  over the post-shift epochs 15–29 (C, E, G, J, L), mean QE over epochs 10–29 (H). Topographic error is reported but never used for
   selection.
 - **Evaluation**: the selected configuration is run on seeds 0–9, disjoint from
   the tuning seeds; tables report mean ± std over these 10 seeds. A seed fixes the
@@ -263,7 +291,7 @@ placed where there is no data, not "far" initialization as such.
   (8-neighborhood); only meaningful in the neighborhood regime.
 - **Sensitivity sweeps**: around the selected configuration of the adaptive
   variant, `phi`, `beta` and `theta` are varied one at a time on the evaluation
-  seeds of A, B and C.
+  seeds of the WTA scenarios (A, B, C, F–L).
 
 Search ranges (log-uniform):
 
@@ -596,6 +624,106 @@ Scenario C, pull coefficient `phi` (post-shift mean QE and final dead ratio):
   preferable depends on whether the map is used as a codebook or for its topology;
   this experiment does not measure the value of the topology.
 
+### F–L. Harder data: overlapping clusters, gradual shift, real images
+
+Scenarios A–E use eight well-separated clusters and an abrupt shift. Scenarios F–L
+repeat the WTA experiments on data where that is not the case. The tables show
+the selection criterion of each scenario, in brackets its ratio to SOM (forgy) on
+the same seeds and the final dead ratio; A, B and C are repeated for comparison.
+The full tables, search logs and sweeps of F–L are in `results/tables.md`, the
+per-scenario curves in `results/scenario_[F-L]_*.png`.
+
+Stationary data:
+
+<!-- OVERVIEW_STATIONARY:begin -->
+| model | A. Static | B. Streaming | F. Overlapping clusters, static | I. Image colors, stream | K. Image patches, stream |
+|---|---|---|---|---|---|
+| SOM forgy | 0.0322 (1.00x, 0% dead) | 0.0350 (1.00x, 0% dead) | 0.2363 (1.00x, 0% dead) | 0.0384 (1.00x, 0% dead) | 0.1508 (1.00x, 0% dead) |
+| SOM kmeans++ | 0.0318 (0.99x, 0% dead) | 0.0350 (1.00x, 0% dead) | 0.2360 (1.00x, 0% dead) | 0.0370 (0.96x, 0% dead) | 0.1473 (0.98x, 1% dead) |
+| SOM random (sigma0=3) | 0.0469 (1.46x, 41% dead) | 0.0482 (1.38x, 36% dead) | 0.2804 (1.19x, 0% dead) | 0.0453 (1.18x, 2% dead) | 0.1633 (1.08x, 0% dead) |
+| DHS-SOM forgy | 0.0331 (1.03x, 0% dead) | 0.0362 (1.04x, 1% dead) | 0.2352 (1.00x, 0% dead) | 0.0387 (1.01x, 0% dead) | 0.1504 (1.00x, 0% dead) |
+| Adaptive-nearest forgy | 0.0309 (0.96x, 0% dead) | 0.0336 (0.96x, 0% dead) | 0.2361 (1.00x, 0% dead) | 0.0386 (1.00x, 0% dead) | 0.1494 (0.99x, 0% dead) |
+| Adaptive-all forgy | 0.0308 (0.96x, 0% dead) | 0.0337 (0.96x, 0% dead) | 0.2361 (1.00x, 0% dead) | 0.0392 (1.02x, 0% dead) | 0.1494 (0.99x, 0% dead) |
+| Conscience forgy | 0.0327 (1.02x, 0% dead) | 0.0355 (1.02x, 0% dead) | 0.2369 (1.00x, 0% dead) | 0.0395 (1.03x, 0% dead) | 0.1501 (1.00x, 0% dead) |
+| FSCL forgy | 0.0317 (0.99x, 0% dead) | 0.0345 (0.99x, 0% dead) | 0.2360 (1.00x, 0% dead) | 0.0370 (0.96x, 0% dead) | 0.1492 (0.99x, 0% dead) |
+| Neural gas forgy | 0.0320 (0.99x, 11% dead) | 0.0345 (0.99x, 11% dead) | 0.2355 (1.00x, 0% dead) | 0.0368 (0.96x, 0% dead) | 0.1460 (0.97x, 0% dead) |
+| GNG-U | 0.0307 (0.95x, 0% dead) | 0.0331 (0.95x, 0% dead) | 0.2359 (1.00x, 0% dead) | 0.0375 (0.98x, 0% dead) | 0.1495 (0.99x, 1% dead) |
+| Batch k-means kmeans++ | 0.0325 (1.01x, 0% dead) | 0.0353 (1.01x, 1% dead) | 0.2426 (1.03x, 0% dead) | 0.0375 (0.98x, 0% dead) | 0.1571 (1.04x, 7% dead) |
+<!-- OVERVIEW_STATIONARY:end -->
+
+Distribution shift:
+
+<!-- OVERVIEW_SHIFT:begin -->
+| model | C. Distribution shift | G. Overlapping clusters, shift | H. Gradual shift | J. Image colors, shift | L. Image patches, shift |
+|---|---|---|---|---|---|
+| SOM forgy | 0.0530 (1.00x, 89% dead) | 0.2400 (1.00x, 18% dead) | 0.0488 (1.00x, 89% dead) | 0.0446 (1.00x, 4% dead) | 0.1673 (1.00x, 1% dead) |
+| SOM kmeans++ | 0.0530 (1.00x, 89% dead) | 0.2389 (1.00x, 15% dead) | 0.0487 (1.00x, 89% dead) | 0.0411 (0.92x, 5% dead) | 0.1643 (0.99x, 2% dead) |
+| SOM random (sigma0=3) | 0.0372 (0.70x, 29% dead) | 0.2609 (1.09x, 0% dead) | 0.0486 (1.00x, 31% dead) | 0.0487 (1.10x, 1% dead) | 0.1782 (1.07x, 0% dead) |
+| DHS-SOM forgy | 0.0530 (1.00x, 89% dead) | 0.2288 (0.95x, 2% dead) | 0.0504 (1.03x, 89% dead) | 0.0460 (1.02x, 4% dead) | 0.1711 (1.02x, 0% dead) |
+| Adaptive-nearest forgy | 0.0238 (0.45x, 0% dead) | 0.2085 (0.87x, 0% dead) | 0.0299 (0.61x, 0% dead) | 0.0407 (0.92x, 0% dead) | 0.1695 (1.01x, 0% dead) |
+| Adaptive-all forgy | 0.0244 (0.46x, 0% dead) | 0.2126 (0.89x, 0% dead) | 0.0301 (0.62x, 1% dead) | 0.0426 (0.95x, 3% dead) | 0.1693 (1.01x, 0% dead) |
+| Conscience forgy | 0.0289 (0.54x, 1% dead) | 0.2301 (0.96x, 0% dead) | 0.0348 (0.71x, 2% dead) | 0.0422 (0.95x, 2% dead) | 0.1668 (1.00x, 0% dead) |
+| FSCL forgy | 0.0556 (1.05x, 89% dead) | 0.2300 (0.96x, 6% dead) | 0.0510 (1.04x, 88% dead) | 0.0408 (0.92x, 1% dead) | 0.1655 (0.99x, 0% dead) |
+| Neural gas forgy | 0.0285 (0.53x, 10% dead) | 0.2213 (0.92x, 0% dead) | 0.0372 (0.76x, 48% dead) | 0.0378 (0.86x, 0% dead) | 0.1567 (0.94x, 0% dead) |
+| GNG-U | 0.0241 (0.45x, 0% dead) | 0.2094 (0.87x, 0% dead) | 0.0307 (0.63x, 0% dead) | 0.0379 (0.86x, 0% dead) | 0.1589 (0.96x, 0% dead) |
+| Batch k-means kmeans++ | 0.0490 (0.93x, 81% dead) | 0.2454 (1.02x, 24% dead) | 0.0488 (1.00x, 88% dead) | 0.0417 (0.94x, 4% dead) | 0.1708 (1.03x, 8% dead) |
+| Batch k-means kmeans++ (oracle re-init) | 0.0241 (0.45x, 0% dead) | 0.2117 (0.88x, 0% dead) | - | 0.0372 (0.84x, 0% dead) | 0.1663 (1.00x, 10% dead) |
+<!-- OVERVIEW_SHIFT:end -->
+
+![overview](results/overview.png)
+
+- **Stationary data (F, I, K): nothing to recover.** A data-initialized SOM has no
+  dead units, and no mechanism improves on it: every model except batch k-means
+  and the neighborhood SOM is within 4% of SOM (forgy), and the ones that are up
+  to 4% better (FSCL, neural gas) are not better than SOM (kmeans++) by more than
+  1%. In F and K the search selects a configuration of the adaptive variant whose
+  result does not depend on `phi` or on the pull mode, i.e. the gate never fires.
+  Forcing the gate to be eager costs accuracy, as in A: in K, `beta = 1/N` gives 0.1632 and `theta = 0.5`
+  gives 0.1619, where the plain SOM has 0.1508.
+- **A gradual shift between separate clusters is as bad as an abrupt one (H).**
+  The units die one by one as the old clusters fade, and the plain SOM ends at
+  88.9% dead as in C. FSCL (88% dead) and DHS-SOM do not recover, conscience and
+  neural gas recover partially (0.71× and 0.76× the error of the plain SOM, neural
+  gas with 48% dead), and the adaptive variant (0.61×) and GNG-U (0.63×) recover
+  completely; the adaptive variant is better than GNG-U on 10/10 seeds, by 2.6%.
+  A slower change does not help the mechanisms that only bias the competition.
+- **Overlap removes most of the problem (G).** With overlapping clusters an abrupt
+  shift leaves 29% of the units of the plain SOM dead in the first epoch and 18%
+  at the end, instead of 89%. The adaptive variant and GNG-U still give the lowest
+  error (0.2085 / 0.2094, 13% below the plain SOM, both ahead of the oracle
+  re-initialization at 0.2117), but the gap is a quarter of the one in C.
+- **This is the one condition in which the original DHS-SOM rule helps.** In G it
+  is 5% better than SOM (forgy), on 10/10 seeds, with its default hyperparameters:
+  when the clusters overlap, the data mean that the pull drags idle units to lies
+  inside the data. It is level with conscience and FSCL, the adaptive variant is
+  another 9% lower, and only 4 of its 16 search trials beat the best trial of SOM
+  (forgy).
+- **Real images: a shift kills almost no units, and dead-unit recovery buys little
+  (J, L).** After switching halves of the photograph the plain SOM has 4% (colors)
+  and 1% (patches) dead units. On colors the adaptive variant is 8% better than
+  SOM (forgy), but so is SOM (kmeans++) without any mechanism (the two differ by
+  1%); on patches it is not better than SOM (forgy) (1.01×, better on 3/10 seeds).
+- **On the image data neural gas is the best model.** It has the lowest error of
+  all tunable models in I, J, K and L (in I and J within 1% of the runner-up) and
+  is 14% (J) and 6% (L) better than SOM (forgy) after the shift, close to the
+  oracle in J and ahead of it in L, where re-seeding k-means on one block leaves
+  10% of the clusters empty. GNG-U follows (14% and 4%). The plain SOM is not held
+  back by dead units there (at most 5%), so the gain of these two comes from how
+  they move the live units, which a dead-unit mechanism does not change.
+
+Sensitivity to the pull coefficient in F–L:
+
+![sensitivity to phi, generalization](results/sensitivity_phi_generalization.png)
+
+- Where recovery matters (G, H) the picture of C repeats: the error is lowest at
+  `phi = 1`, `pull="nearest"` works over the whole range (in G even `phi = 0.05`
+  is 10% below the plain SOM), and `pull="all"` approaches it only for a large
+  `phi` (G: within 2% from `phi = 0.8`; H: only at `phi = 1`).
+- Where few units die (I, J, K, L) the pull coefficient has little effect:
+  `pull="nearest"` is flat in all four; `pull="all"` improves by 8% from
+  `phi = 0.05` to `phi = 0.9` in J. In F and K the selected gate never fires, so
+  the two pull modes coincide.
+
 ## Answers
 
 **When is a dead-unit recovery mechanism needed?**
@@ -603,10 +731,14 @@ Scenario C, pull coefficient `phi` (post-shift mean QE and final dead ratio):
 - *Not* on stationary data, static or streaming, if a small sample is available
   for initialization: Forgy or k-means++ leaves no dead units, and the best
   mechanisms add 3–5% with tuning and can subtract more without it (A, B).
-- When the distribution changes during training and only the winner is updated
-  (C): no initialization can help, the error of every model without recovery more
-  than doubles relative to an oracle re-initialization, and a working mechanism
-  removes that gap completely.
+- When, during training, the data moves to a region that the codebook does not
+  cover and only the winner is updated — abruptly (C) or gradually (H): no
+  initialization can help, the error of every model without recovery is 1.6–2.2
+  times that of a working mechanism, and such a mechanism reaches the level of an
+  oracle re-initialization.
+- Hardly when the new data overlaps the old (G, J, L): few units die (18%, 4%,
+  1%), and recovery is worth 13% with overlapping clusters and between 8% and
+  nothing on the image data.
 - Not when a real lattice neighborhood is used (D, E): the neighborhood already
   prevents stranded units, and the tested mechanisms trade topographic error for
   quantization error instead of improving both.
@@ -624,26 +756,36 @@ Scenario C, pull coefficient `phi` (post-shift mean QE and final dead ratio):
   and GNG-U's utility both identify idle units well enough; under shift the exact
   gate settings hardly matter, on stationary data an eager gate costs accuracy.
 - *Gradualness is not an ingredient.* The best pull coefficient is `phi = 1` in
-  every sweep.
+  every sweep in which the pull has an effect (A, B, C, G, H).
+- *Dead units are not the whole story on real data.* On the image data the
+  models that update more than the winner (neural gas, GNG-U) are the best ones
+  although almost no unit is dead; these experiments do not isolate why.
 
 **Where does that leave DHS-SOM?**
 
 - The original rule has neither element: no per-unit signal and a target at the
-  data mean. It is not useful in any tested condition; its one measurable benefit
-  is relative to a standard SOM started from the same bad initialization on
-  stationary data, where a better initialization is the simpler fix.
+  data mean. Its measurable benefits are two: relative to a standard SOM started
+  from the same bad initialization on stationary data, where a better
+  initialization is the simpler fix, and under a shift between overlapping
+  clusters (G), where it gains 5% and the adaptive variant and GNG-U gain 13%.
+  In all other conditions it is equal to or worse than the plain SOM.
 - `AdaptiveDHSSOM` works, but in its working configuration it is online re-seeding
   of dead units, which is an existing technique, and it does not beat GNG-U in
   final error. What it offers in these experiments is practical: a fixed codebook
   size, one extra state variable per unit, defaults that work under shift, and
-  faster recovery than GNG-U (which is slightly better on stationary data).
+  faster recovery than GNG-U (which is slightly better on stationary data). Its
+  benefit is confined to shifts onto uncovered data; on the image data it is no
+  better than a k-means++ initialization.
 
 ## Known limitations
 
-- One synthetic dataset (8 well-separated clusters in 3-D), one grid size, and one
-  kind of shift (abrupt, to a disjoint set of clusters). Gradual drift, overlapping
-  clusters, higher dimensions and real data are not tested; with overlapping
-  clusters the cost of re-seeding live units may be different.
+- The data is still narrow: synthetic clusters in 3-D, and one photograph (as
+  RGB pixels and as 16-D patches). One grid size (36 units), at most 16
+  dimensions, and shifts that replace the whole distribution; a drift of cluster
+  positions, a recurring shift, larger codebooks and other real data are not
+  tested. The image results in particular rest on a single image.
+- F–L use a reduced set of models (data-driven initialization only) and only the
+  WTA regime.
 - The literature baselines are re-implementations from the published descriptions
   with the simplifications listed above (in particular GNG-U capped at 36 units,
   FSCL without count decay, neural gas annealed over the whole run). A tuned
