@@ -21,6 +21,19 @@ Two regimes, five scenarios (6x6 grid, 30 epochs of 640 samples):
                   Here the lattice matters, so the topographic error is
                   reported next to QE and the dead ratio.
 
+  Generalization (WTA regime, harder data, a reduced set of models)
+    F  overlap, static    the data of A with cluster std 0.25 instead of 0.05
+    G  overlap, shift     the data of C with cluster std 0.25
+    H  gradual shift      the cluster sets of C, cross-faded over ten epochs
+                          instead of switched at once
+    I  colors, stream     stream of RGB pixels of a photograph (as B: fresh
+                          block per epoch, init from the first CHUNK samples,
+                          held-out test set)
+    J  colors, shift      pixels of one half of the photograph for 15 epochs,
+                          then of the other half
+    K  patches, stream    as I with 4x4 grayscale patches (16-D)
+    L  patches, shift     as J with 4x4 grayscale patches
+
 Protocol (identical for every model):
   - hyperparameters are chosen by random search with the same number of
     trials per model (trial 0 = the model's defaults), scored on TUNE_SEEDS;
@@ -63,7 +76,11 @@ NOISE = 0.05
 N_PER_EPOCH = 640         # samples per epoch / per stream block
 CHUNK = 64                # scenario B: samples available for initialization
 N_TEST = 2000             # scenario B: held-out test set size
-SHIFT_EPOCH = 15          # scenarios C, E: first epoch of the second phase
+SHIFT_EPOCH = 15          # abrupt shift: first epoch of the second phase
+OVERLAP_NOISE = 0.25      # scenarios F, G: cluster std (NOISE elsewhere)
+DRIFT_START = 10          # scenario H: first epoch that contains new clusters
+DRIFT_END = 19            # scenario H: first epoch with new clusters only
+PATCH = 4                 # scenarios K, L: patch side (PATCH * PATCH gray values)
 
 EVAL_SEEDS = tuple(range(10))
 TUNE_SEEDS = (100, 101, 102)
@@ -96,26 +113,50 @@ SEARCH_USERS = {
     "a_max": "GNG-U", "lam": "GNG-U", "k": "GNG-U",
 }
 
+# scenario groups
+CORE_WTA = ("A", "B", "C")
+GEN_SCENARIOS = ("F", "G", "H", "I", "J", "K", "L")   # harder data
+GEN_ABRUPT = ("G", "J", "L")                         # ... with an abrupt shift
+
+# models of the generalization scenarios (data-driven initialization only)
+GEN_MODELS = ("SOM forgy", "SOM kmeans++", "SOM random (sigma0=3)",
+              "DHS-SOM forgy", "Adaptive-nearest forgy", "Adaptive-all forgy",
+              "Conscience forgy", "FSCL forgy", "Neural gas forgy", "GNG-U",
+              "Batch k-means kmeans++")
+
 # one-at-a-time sweeps around the selected configuration of the adaptive
-# variant (scenarios A, B, C; evaluation seeds)
-SENS_SCENARIOS = ("A", "B", "C")
-SENS_SWEEPS = [
-    ("phi", (0.05, 0.1, 0.2, 0.4, 0.6, 0.8, 0.9, 1.0),
-     ("Adaptive-nearest far", "Adaptive-all far",
-      "Adaptive-nearest forgy", "Adaptive-all forgy")),
-    ("beta", tuple(c / N_NODES for c in (0.02, 0.05, 0.1, 0.2, 0.5, 1.0)),
-     ("Adaptive-nearest forgy",)),
-    ("theta", (0.01, 0.03, 0.1, 0.2, 0.3, 0.5),
-     ("Adaptive-nearest forgy",)),
-]
+# variant (WTA scenarios; evaluation seeds)
+SENS_SCENARIOS = CORE_WTA + GEN_SCENARIOS
+SENS_PHI = (0.05, 0.1, 0.2, 0.4, 0.6, 0.8, 0.9, 1.0)
+SENS_BETA = tuple(c / N_NODES for c in (0.02, 0.05, 0.1, 0.2, 0.5, 1.0))
+SENS_THETA = (0.01, 0.03, 0.1, 0.2, 0.3, 0.5)
+
+
+def sens_sweeps(scenario):
+    """(hyperparameter, values, models) of the sweeps of one scenario."""
+    if scenario in CORE_WTA:
+        phi_models = ("Adaptive-nearest far", "Adaptive-all far",
+                      "Adaptive-nearest forgy", "Adaptive-all forgy")
+    else:
+        phi_models = ("Adaptive-nearest forgy", "Adaptive-all forgy")
+    return [("phi", SENS_PHI, phi_models),
+            ("beta", SENS_BETA, ("Adaptive-nearest forgy",)),
+            ("theta", SENS_THETA, ("Adaptive-nearest forgy",))]
 
 # ---------------------------------------------------------------------- data
 
 
-def sample_clusters(rng, clusters, n_per_cluster):
+def sample_clusters(rng, clusters, n_per_cluster, noise=NOISE, clip=True):
     """n_per_cluster noisy samples of each listed color cluster."""
-    X = np.vstack([COLOR_BASE[c] + rng.normal(0, NOISE, size=(n_per_cluster, 3))
+    X = np.vstack([COLOR_BASE[c] + rng.normal(0, noise, size=(n_per_cluster, 3))
                    for c in clusters])
+    return np.clip(X, 0.0, 1.0) if clip else X
+
+
+def sample_from(rng, clusters, n):
+    """n i.i.d. samples from the uniform mixture of the listed clusters."""
+    labels = rng.choice(np.asarray(clusters), size=n)
+    X = COLOR_BASE[labels] + rng.normal(0, NOISE, size=(n, 3))
     return np.clip(X, 0.0, 1.0)
 
 
@@ -141,15 +182,129 @@ def streaming_data(seed):
     return dict(init=blocks[0][:CHUNK], train=blocks, eval=[test] * EPOCHS)
 
 
-def shift_data(seed):
+def shift_data(seed, noise=NOISE, clip=True):
     """C, E: random 4/4 split of the clusters, switched at SHIFT_EPOCH."""
     rng = np.random.default_rng(seed)
     order = rng.permutation(len(COLOR_BASE))
     half = len(COLOR_BASE) // 2
-    X1 = sample_clusters(rng, order[:half], N_PER_EPOCH // half)
-    X2 = sample_clusters(rng, order[half:], N_PER_EPOCH // half)
+    X1 = sample_clusters(rng, order[:half], N_PER_EPOCH // half, noise, clip)
+    X2 = sample_clusters(rng, order[half:], N_PER_EPOCH // half, noise, clip)
     data = [X1] * SHIFT_EPOCH + [X2] * (EPOCHS - SHIFT_EPOCH)
     return dict(init=X1, train=data, eval=data)
+
+
+def overlap_static_data(seed):
+    """F: as A, with overlapping clusters (std OVERLAP_NOISE, not clipped to
+    the unit cube, which would pile the samples up on its faces)."""
+    rng = np.random.default_rng(seed)
+    X = sample_clusters(rng, range(len(COLOR_BASE)),
+                        N_PER_EPOCH // len(COLOR_BASE), OVERLAP_NOISE, clip=False)
+    return dict(init=X, train=[X] * EPOCHS, eval=[X] * EPOCHS)
+
+
+def overlap_shift_data(seed):
+    """G: as C, with overlapping clusters."""
+    return shift_data(seed, OVERLAP_NOISE, clip=False)
+
+
+def drift_fraction(p):
+    """H: share of the samples of epoch p that come from the new clusters."""
+    return float(np.clip((p - DRIFT_START + 1) / (DRIFT_END - DRIFT_START + 1),
+                         0.0, 1.0))
+
+
+def gradual_data(seed):
+    """H: the 4/4 split of C, cross-faded: the share of the new clusters
+    grows linearly from epoch DRIFT_START and reaches 1 at DRIFT_END. Every
+    epoch has a fresh block and a separate evaluation block from the same
+    mixture; initialization sees the first block (old clusters only)."""
+    rng = np.random.default_rng(seed)
+    order = rng.permutation(len(COLOR_BASE))
+    half = len(COLOR_BASE) // 2
+    old, new = order[:half], order[half:]
+
+    def block(p):
+        n_new = int(round(drift_fraction(p) * N_PER_EPOCH))
+        return np.vstack([sample_from(rng, old, N_PER_EPOCH - n_new),
+                          sample_from(rng, new, n_new)])
+
+    train, evals = [], []
+    for p in range(EPOCHS):
+        train.append(block(p))
+        evals.append(block(p))
+    return dict(init=train[0], train=train, eval=evals)
+
+
+_IMAGE = None
+
+
+def load_image():
+    """The photograph that ships with matplotlib (sample_data/grace_hopper.jpg,
+    600 x 512 RGB) as floats in [0, 1]. Used as real data without adding a
+    file or a dependency."""
+    global _IMAGE
+    if _IMAGE is None:
+        import matplotlib
+        from matplotlib import image as mpimg
+        path = os.path.join(matplotlib.get_data_path(), "sample_data",
+                            "grace_hopper.jpg")
+        _IMAGE = mpimg.imread(path)[..., :3].astype(float) / 255.0
+    return _IMAGE
+
+
+def sample_pixels(rng, img, n):
+    """n RGB pixels drawn uniformly from the image region `img`."""
+    ys = rng.integers(img.shape[0], size=n)
+    xs = rng.integers(img.shape[1], size=n)
+    return img[ys, xs]
+
+
+def sample_patches(rng, img, n):
+    """n PATCH x PATCH grayscale patches of the image region `img`, flattened."""
+    gray = img.mean(axis=2)
+    ys = rng.integers(gray.shape[0] - PATCH + 1, size=n)
+    xs = rng.integers(gray.shape[1] - PATCH + 1, size=n)
+    off = np.arange(PATCH)
+    return gray[ys[:, None, None] + off[None, :, None],
+                xs[:, None, None] + off[None, None, :]].reshape(n, -1)
+
+
+def _image_stream(seed, sampler, shift):
+    """Stream of image samples as in B (fresh block per epoch, init from the
+    first CHUNK samples, held-out test set). With shift: the top and the
+    bottom half of the image, in an order drawn per seed, switched at
+    SHIFT_EPOCH; the test set follows the current half."""
+    rng = np.random.default_rng(seed)
+    img = load_image()
+    if shift:
+        h = img.shape[0] // 2
+        halves = [img[:h], img[h:]]
+        if rng.integers(2):
+            halves.reverse()
+        regions = [halves[0]] * SHIFT_EPOCH + [halves[1]] * (EPOCHS - SHIFT_EPOCH)
+        tests = [sampler(rng, half, N_TEST) for half in halves]
+        evals = [tests[0]] * SHIFT_EPOCH + [tests[1]] * (EPOCHS - SHIFT_EPOCH)
+    else:
+        regions = [img] * EPOCHS
+        evals = [sampler(rng, img, N_TEST)] * EPOCHS
+    blocks = [sampler(rng, region, N_PER_EPOCH) for region in regions]
+    return dict(init=blocks[0][:CHUNK], train=blocks, eval=evals)
+
+
+def colors_stream_data(seed):
+    return _image_stream(seed, sample_pixels, shift=False)
+
+
+def colors_shift_data(seed):
+    return _image_stream(seed, sample_pixels, shift=True)
+
+
+def patches_stream_data(seed):
+    return _image_stream(seed, sample_patches, shift=False)
+
+
+def patches_shift_data(seed):
+    return _image_stream(seed, sample_patches, shift=True)
 
 
 def final_qe(qe):
@@ -160,12 +315,17 @@ def post_shift_qe(qe):
     return float(np.mean(qe[SHIFT_EPOCH:]))
 
 
+def drift_qe(qe):
+    return float(np.mean(qe[DRIFT_START:]))
+
+
 _POST = f"mean QE over epochs {SHIFT_EPOCH}..{EPOCHS - 1}"
+_BLOCK = f"block ({N_PER_EPOCH} new samples each)"
 SCENARIOS = {
     "A": dict(title="A. Static", regime="wta", shift=False, data=static_data,
               criterion=final_qe, criterion_name="final QE", xlabel="epoch",
               stem="scenario_A_static"),
-    "B": dict(title="B. Streaming", regime="wta", shift=False,
+    "B": dict(title="B. Streaming", regime="wta", shift=False, stream=True,
               data=streaming_data, criterion=final_qe,
               criterion_name="final test QE",
               xlabel=f"block ({N_PER_EPOCH} new samples each)",
@@ -180,6 +340,37 @@ SCENARIOS = {
               shift=True, data=shift_data, criterion=post_shift_qe,
               criterion_name=_POST, xlabel="epoch",
               stem="scenario_E_neighborhood_shift"),
+    # generalization: harder data, WTA regime
+    "F": dict(title="F. Overlapping clusters, static", regime="wta", gen=True,
+              shift=False, data=overlap_static_data, criterion=final_qe,
+              criterion_name="final QE", xlabel="epoch",
+              stem="scenario_F_overlap_static"),
+    "G": dict(title="G. Overlapping clusters, shift", regime="wta", gen=True,
+              shift=True, data=overlap_shift_data, criterion=post_shift_qe,
+              criterion_name=_POST, xlabel="epoch",
+              stem="scenario_G_overlap_shift"),
+    "H": dict(title="H. Gradual shift", regime="wta", gen=True, shift=False,
+              drift=True, data=gradual_data, criterion=drift_qe,
+              criterion_name=f"mean QE over epochs {DRIFT_START}..{EPOCHS - 1}",
+              xlabel=_BLOCK, stem="scenario_H_gradual_shift"),
+    "I": dict(title="I. Image colors, stream", regime="wta", gen=True,
+              shift=False, stream=True, data=colors_stream_data,
+              criterion=final_qe, criterion_name="final test QE",
+              xlabel=_BLOCK, stem="scenario_I_colors_stream"),
+    "J": dict(title="J. Image colors, shift", regime="wta", gen=True,
+              shift=True, stream=True, data=colors_shift_data,
+              criterion=post_shift_qe, criterion_name=_POST, xlabel=_BLOCK,
+              stem="scenario_J_colors_shift"),
+    "K": dict(title="K. Image patches, stream", regime="wta", gen=True,
+              shift=False, stream=True, dim=PATCH * PATCH,
+              data=patches_stream_data, criterion=final_qe,
+              criterion_name="final test QE", xlabel=_BLOCK,
+              stem="scenario_K_patches_stream"),
+    "L": dict(title="L. Image patches, shift", regime="wta", gen=True,
+              shift=True, stream=True, dim=PATCH * PATCH,
+              data=patches_shift_data, criterion=post_shift_qe,
+              criterion_name=_POST, xlabel=_BLOCK,
+              stem="scenario_L_patches_shift"),
 }
 
 # -------------------------------------------------------------------- models
@@ -257,6 +448,12 @@ def _build_wta_models():
     models.append(_spec("GNG-U", GNGU, {},
                         dict(eps_b=0.2, eps_n=0.006, a_max=50.0, lam=100.0, k=3.0),
                         "GNG-U", MAGENTA, [("lit", "far"), ("lit", "forgy")]))
+    # the generalization scenarios use the data-initialized models only
+    for m in models:
+        if m["name"] in GEN_MODELS:
+            m["scenarios"] += GEN_SCENARIOS
+        elif m["reinit_at_shift"]:
+            m["scenarios"] += GEN_ABRUPT
     return models
 
 
@@ -326,7 +523,8 @@ def run_one(task):
     topo = cfg["regime"] == "topo"
     spec = MODEL_BY_NAME[cfg["regime"]][name]
     data = cfg["data"](seed)
-    model = spec["cls"](**GRID, epochs=EPOCHS, far_ratio=FAR_RATIO, seed=seed,
+    grid = dict(GRID, dim=cfg.get("dim", GRID["dim"]))
+    model = spec["cls"](**grid, epochs=EPOCHS, far_ratio=FAR_RATIO, seed=seed,
                         **spec["fixed"], **params)
     model.init_weights(data["init"])
     qe, dead, te = [], [], []
@@ -405,19 +603,21 @@ def run_scenario(scenario, jobs=1, n_trials=N_TRIALS, eval_seeds=EVAL_SEEDS,
                 n_trials=n_trials)
 
 
-def run_sensitivity(all_res, jobs=1):
+def run_sensitivity(all_res, jobs=1, scenarios=None):
     """One-at-a-time sweeps around the selected configuration of the adaptive
-    variant, on the evaluation seeds of each scenario in SENS_SCENARIOS.
+    variant, on the evaluation seeds of each scenario in SENS_SCENARIOS
+    (restricted to `scenarios` if given).
 
     Returns {scenario: {param: dict(values, models={name: dict(crit, dead)})}}
     with crit / dead of shape (n_values, n_seeds).
     """
     plan, tasks = [], []
     for scenario in SENS_SCENARIOS:
-        if scenario not in all_res:
+        if scenario not in all_res or (scenarios is not None
+                                       and scenario not in scenarios):
             continue
         res = all_res[scenario]
-        for param, values, names in SENS_SWEEPS:
+        for param, values, names in sens_sweeps(scenario):
             for name in names:
                 base = res["models"][name]["params"]
                 for v in values:
@@ -476,7 +676,13 @@ def scenario_table(res, reference="SOM forgy"):
     e0, e1, last = SHIFT_EPOCH - 1, SHIFT_EPOCH, EPOCHS - 1
 
     # (header, cell function of (model entry, criterion values))
-    if scenario == "B":
+    before = e0 if shift else DRIFT_START - 1 if cfg.get("drift") else None
+    if cfg.get("drift"):
+        cols = [(f"mean QE from drift onset ({DRIFT_START}..{last})",
+                 lambda m, c: _ms(c)),
+                (f"QE @{before} (pre-drift)", lambda m, c: _ms(m["qe"][:, before])),
+                (f"final QE (@{last})", lambda m, c: _ms(m["qe"][:, -1]))]
+    elif cfg.get("stream") and not shift:
         cols = [("final test QE", lambda m, c: _ms(m["qe"][:, -1])),
                 ("mean test QE over stream", lambda m, c: _ms(m["qe"].mean(axis=1)))]
     elif shift:
@@ -489,9 +695,9 @@ def scenario_table(res, reference="SOM forgy"):
     for key, label in (("te", "TE %"), ("dead", "dead %")):
         if key == "te" and not topo:
             continue
-        if shift:
-            cols.append((f"{label} @{e0}",
-                         lambda m, c, key=key: _ms(m[key][:, e0], pct=True)))
+        if before is not None:
+            cols.append((f"{label} @{before}",
+                         lambda m, c, key=key: _ms(m[key][:, before], pct=True)))
         cols.append((f"final {label}",
                      lambda m, c, key=key: _ms(m[key][:, -1], pct=True)))
 
@@ -546,7 +752,10 @@ def sensitivity_sections(res):
     (search log, tuning seeds)."""
     scenario = res["scenario"]
     cfg = SCENARIOS[scenario]
-    inits = ("far", "forgy") if cfg["regime"] == "wta" else ("random", "forgy")
+    if cfg.get("gen"):
+        inits = ("forgy",)
+    else:
+        inits = ("far", "forgy") if cfg["regime"] == "wta" else ("random", "forgy")
     best_forgy = min(t["score"] for t in res["search"]["SOM forgy"])
     groups = [("Adaptive: score vs pull coefficient `phi`", "phi",
                [f"Adaptive-{pull} {init}" for init in inits
@@ -590,6 +799,53 @@ def sweep_sections(sens):
     return parts
 
 
+# overview across the WTA scenarios: the models of the generalization
+# scenarios, which run in A, B, C as well
+OVERVIEW = (("stationary data", ("A", "B", "F", "I", "K")),
+            ("distribution shift", ("C", "G", "H", "J", "L")))
+OVERVIEW_MODELS = GEN_MODELS + ("Batch k-means kmeans++ (oracle re-init)",)
+
+
+def overview_ratios(res, reference="SOM forgy"):
+    """{model: per-seed ratio of its selection criterion to `reference`}
+    (paired: same seed, same data)."""
+    crit = _criterion(res)
+    return {name: crit[name] / crit[reference]
+            for name in OVERVIEW_MODELS if name in crit}
+
+
+def overview_sections(all_res, reference="SOM forgy"):
+    """Markdown: one row per model, one column per scenario."""
+    if not any(SCENARIOS[k].get("gen") for k in all_res):
+        return []
+    parts = ["## Overview of the WTA scenarios\n",
+             f"Selection criterion of each scenario (mean over the evaluation "
+             f"seeds); in brackets its ratio to {reference} (mean of the "
+             f"per-seed ratios) and the final dead ratio.\n"]
+    for label, keys in OVERVIEW:
+        keys = [k for k in keys if k in all_res]
+        if not keys:
+            continue
+        crit = {k: _criterion(all_res[k]) for k in keys}
+        ratio = {k: overview_ratios(all_res[k], reference) for k in keys}
+        head = ["model"] + [SCENARIOS[k]["title"] for k in keys]
+        lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+        for name in OVERVIEW_MODELS:
+            if not any(name in crit[k] for k in keys):
+                continue
+            cells = []
+            for k in keys:
+                if name not in crit[k]:
+                    cells.append("-")
+                    continue
+                dead = 100 * all_res[k]["models"][name]["dead"][:, -1].mean()
+                cells.append(f"{crit[k][name].mean():.4f} "
+                             f"({ratio[k][name].mean():.2f}x, {dead:.0f}% dead)")
+            lines.append("| " + " | ".join([name] + cells) + " |")
+        parts += [f"### Overview: {label}\n", "\n".join(lines), ""]
+    return parts
+
+
 def search_space_table():
     lines = ["| hyperparameter | range (log-uniform) | used by |", "|---|---|---|"]
     for name, (lo, hi) in SEARCH_SPACE.items():
@@ -609,6 +865,12 @@ FIGURES = {
                 panels=[("far", 'init="far"'), ("forgy", 'init="forgy"')]),
     "topo": dict(suffix="", note="", rows=("qe", "te", "dead"),
                  panels=[("random", 'init="random"'), ("forgy", 'init="forgy"')]),
+    # generalization scenarios: panels borrow the model groups of the
+    # figures above, given as (figure, panel)
+    "gen": dict(suffix="", note="", rows=("qe", "dead"),
+                panels=[(("main", "forgy"), "DHS-type models"),
+                        (("lit", "forgy"), "literature baselines"),
+                        (("main", "base"), "references")]),
 }
 ROWS = {
     "qe": dict(label="quantization error (log scale)", scale=1.0, log=True),
@@ -666,7 +928,8 @@ def _plot_curves(res, figure, out_dir):
 
     for col, (panel, panel_title) in enumerate(panels):
         for spec in models_for(scenario):
-            if (figure, panel) not in spec["plots"]:
+            group = panel if isinstance(panel, tuple) else (figure, panel)
+            if group not in spec["plots"]:
                 continue
             m = res["models"][spec["name"]]
             style = "--" if spec["reinit_at_shift"] else "-"
@@ -693,14 +956,19 @@ def _plot_curves(res, figure, out_dir):
             _style(ax)
             if cfg["shift"]:
                 ax.axvline(SHIFT_EPOCH - 0.5, color=AXIS, linewidth=1)
+            if cfg.get("drift"):        # epochs with both cluster sets
+                ax.axvspan(DRIFT_START - 0.5, DRIFT_END - 0.5, color="#f0f0f0",
+                           linewidth=0, zorder=0)
             if ROWS[key]["log"]:
                 ax.set_yscale("log")
                 _log_axis(ax.yaxis)
             else:
                 ax.set_ylim(-3, 100)
-    if cfg["shift"]:
+    mark = (("shift", SHIFT_EPOCH - 0.5) if cfg["shift"]
+            else ("drift", DRIFT_START - 0.5) if cfg.get("drift") else None)
+    if mark:
         for ax in axes[0]:
-            ax.annotate("shift", (SHIFT_EPOCH - 0.5, 1.0),
+            ax.annotate(mark[0], (mark[1], 1.0),
                         xycoords=("data", "axes fraction"), xytext=(4, -10),
                         textcoords="offset points", color=INK2, fontsize=9)
 
@@ -765,7 +1033,10 @@ def plot_tradeoff(res, out_dir):
 
 def plot_scenario(res, out_dir):
     """All figures of one scenario."""
-    if SCENARIOS[res["scenario"]]["regime"] == "wta":
+    cfg = SCENARIOS[res["scenario"]]
+    if cfg.get("gen"):
+        _plot_curves(res, "gen", out_dir)
+    elif cfg["regime"] == "wta":
         _plot_curves(res, "main", out_dir)
         _plot_curves(res, "lit", out_dir)
     else:
@@ -774,21 +1045,36 @@ def plot_scenario(res, out_dir):
 
 
 def plot_sensitivity(sens, all_res, out_dir):
-    """Selection criterion vs pull coefficient phi (evaluation seeds), one
-    panel per scenario, with the standard SOM (forgy) as reference line."""
+    """Selection criterion vs pull coefficient phi (evaluation seeds)."""
+    _plot_phi(sens, all_res, out_dir, CORE_WTA, "sensitivity_phi.png",
+              "Adaptive variant: sensitivity to the pull coefficient phi")
+    _plot_phi(sens, all_res, out_dir, GEN_SCENARIOS,
+              "sensitivity_phi_generalization.png",
+              "Adaptive variant: sensitivity to phi, generalization scenarios")
+
+
+def _plot_phi(sens, all_res, out_dir, keys, fname, title, max_cols=4):
+    """One panel per scenario, with the standard SOM (forgy) as reference line."""
     plt = _pyplot()
     from matplotlib.lines import Line2D
-    scenarios = [s for s in sens if "phi" in sens[s]]
+    scenarios = [s for s in keys if s in sens and "phi" in sens[s] and s in all_res]
     if not scenarios:
         return
-    fig, axes = plt.subplots(1, len(scenarios), figsize=(5 * len(scenarios), 4.8),
+    ncols = min(len(scenarios), max_cols)
+    nrows = -(-len(scenarios) // ncols)
+    height = 4.3 * nrows + 0.5
+    fig, axes = plt.subplots(nrows, ncols, figsize=(5 * ncols, height),
                              squeeze=False)
     colors = {"nearest": AQUA, "all": YELLOW}
-    for ax, scenario in zip(axes[0], scenarios):
+    with_far = False
+    for ax in axes.ravel()[len(scenarios):]:
+        ax.axis("off")
+    for ax, scenario in zip(axes.ravel(), scenarios):
         cfg, sweep = SCENARIOS[scenario], sens[scenario]["phi"]
         values = np.array(sweep["values"])
         for name, m in sweep["models"].items():
             pull, init = name.split()[0].split("-")[1], name.split()[1]
+            with_far |= init == "far"
             mean, std = m["crit"].mean(axis=1), m["crit"].std(axis=1)
             ax.fill_between(values, mean - std, mean + std, color=colors[pull],
                             alpha=0.15, linewidth=0)
@@ -806,18 +1092,80 @@ def plot_sensitivity(sens, all_res, out_dir):
         ax.set_xlim(0, 1.03)
         _style(ax)
     handles = [Line2D([], [], color=AQUA, linewidth=2, label="Adaptive (nearest)"),
-               Line2D([], [], color=YELLOW, linewidth=2, label="Adaptive (all)"),
-               Line2D([], [], color=INK2, linewidth=2, label='init="forgy"'),
-               Line2D([], [], color=INK2, linewidth=2, linestyle="--",
-                      label='init="far"')]
+               Line2D([], [], color=YELLOW, linewidth=2, label="Adaptive (all)")]
+    if with_far:
+        handles += [Line2D([], [], color=INK2, linewidth=2, label='init="forgy"'),
+                    Line2D([], [], color=INK2, linewidth=2, linestyle="--",
+                           label='init="far"')]
     fig.legend(handles=handles, frameon=False, fontsize=9, labelcolor=INK2,
                ncol=4, loc="lower center", bbox_to_anchor=(0.5, 0.0))
-    n = len(next(iter(all_res.values()))["eval_seeds"])
-    _titles(fig, "Adaptive variant: sensitivity to the pull coefficient phi",
+    n = len(all_res[scenarios[0]]["eval_seeds"])
+    _titles(fig, title,
             f"mean ± 1 std over {n} evaluation seeds; all other hyperparameters "
             f"at the selected configuration")
-    fig.tight_layout(rect=(0, 0.07, 1, 0.88))
-    path = os.path.join(out_dir, "sensitivity_phi.png")
+    fig.tight_layout(rect=(0, 0.34 / height, 1, 1 - 0.58 / height))
+    path = os.path.join(out_dir, fname)
+    fig.savefig(path, dpi=120, facecolor="white")
+    plt.close(fig)
+    print(f"saved -> {path}")
+
+
+def plot_overview(all_res, out_dir, cap=2.0):
+    """Every WTA scenario at a glance: selection criterion of each model
+    relative to SOM (forgy) on the same seed (mean, +-1 std over seeds).
+    Top row: stationary data; bottom row: distribution shift."""
+    if not any(SCENARIOS[k].get("gen") for k in all_res):
+        return
+    plt = _pyplot()
+    labels = [n.replace(" forgy", "").replace(" kmeans++ (", " (")
+              .replace("Batch k-means kmeans++", "Batch k-means")
+              for n in OVERVIEW_MODELS]
+    ypos = np.arange(len(OVERVIEW_MODELS))[::-1]
+    ncols = max(len(keys) for _, keys in OVERVIEW)
+    fig, axes = plt.subplots(len(OVERVIEW), ncols, figsize=(3.1 * ncols + 1.6, 8.6),
+                             sharey=True, squeeze=False)
+    for row, (label, keys) in enumerate(OVERVIEW):
+        for col in range(ncols):
+            ax = axes[row, col]
+            if col >= len(keys) or keys[col] not in all_res:
+                ax.axis("off")
+                continue
+            ratios = overview_ratios(all_res[keys[col]])
+            ax.axvline(1.0, color=AXIS, linewidth=1)
+            for name, y in zip(OVERVIEW_MODELS, ypos):
+                if name not in ratios:
+                    continue
+                mean, std = ratios[name].mean(), ratios[name].std()
+                if mean > cap:              # off the scale: mark and label it
+                    ax.plot(cap, y, marker=">", color=BLUE, markersize=7)
+                    ax.annotate(f"{mean:.1f}x", (cap, y), xytext=(-8, 0),
+                                textcoords="offset points", ha="right",
+                                va="center", color=INK2, fontsize=8)
+                    continue
+                ax.plot([mean - std, min(mean + std, cap)], [y, y], color=BLUE,
+                        linewidth=2, alpha=0.45, solid_capstyle="round")
+                ax.plot(mean, y, "o", color=BLUE, markersize=6,
+                        markeredgecolor="white", markeredgewidth=0.8)
+            ax.set_title(SCENARIOS[keys[col]]["title"], color=INK, fontsize=10,
+                         loc="left")
+            ax.set_xlim(right=cap * 1.03)
+            _style(ax)
+            if row == len(OVERVIEW) - 1:
+                ax.set_xlabel("criterion relative to SOM (forgy)", color=INK2,
+                              fontsize=9)
+        first = next((ax for ax in axes[row] if ax.axison), None)
+        if first is not None:               # leftmost panel that is drawn
+            first.set_yticks(ypos)
+            first.set_yticklabels(labels, color=INK, fontsize=9)
+            first.tick_params(labelleft=True)
+            first.set_ylabel(label, color=INK2)
+    n = len(next(iter(all_res.values()))["eval_seeds"])
+    _titles(fig, "All WTA scenarios: selection criterion relative to SOM (forgy)",
+            f"mean ± 1 std of the per-seed ratio over {n} evaluation seeds; "
+            f"left of 1 is better; top row stationary data, bottom row "
+            f"distribution shift")
+    fig.tight_layout(rect=(0, 0, 1, 1 - 0.6 / 8.6))
+    path = os.path.join(out_dir, "overview.png")
     fig.savefig(path, dpi=120, facecolor="white")
     plt.close(fig)
     print(f"saved -> {path}")
@@ -848,6 +1196,7 @@ def save_results(all_res, out_dir, sens=None):
             models={name: {k: (v.tolist() if isinstance(v, np.ndarray) else v)
                            for k, v in m.items()}
                     for name, m in res["models"].items()})
+    parts += overview_sections(all_res)
     sens_dump = {}
     if sens:
         parts += ["## Sensitivity of the adaptive variant\n"] + sweep_sections(sens)

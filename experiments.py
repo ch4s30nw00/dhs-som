@@ -2,11 +2,15 @@
 
     python experiments.py                 # everything below
     python experiments.py --only legacy   # original single-seed comparison
-    python experiments.py --only C        # one scenario (A, B, C, D or E)
-    python experiments.py --only S        # sensitivity sweeps (needs the
-                                          # A, B, C results in results/)
+    python experiments.py --only C        # one scenario (A ... L)
+    python experiments.py --only F G S    # several parts; S = sensitivity
+                                          # sweeps of the scenarios named with
+                                          # it (of all scenarios if alone)
     python experiments.py --replot        # rebuild tables/figures from
                                           # results/results.json, no training
+
+With --only, the parts that are run replace their entries in
+results/results.json and everything else in that file is kept.
 
 1. Original comparison (single seed, kept for reference; -> comparison.png)
 
@@ -29,6 +33,8 @@ Reported metrics:
 
   WTA regime:           A static, B streaming, C distribution shift
   neighborhood regime:  D static, E distribution shift (adds topographic error)
+  generalization:       F, G overlapping clusters; H gradual shift;
+                        I, J colors of a photograph; K, L image patches
 
 Every model (SOM with four initializations, DHS-SOM, the adaptive variant,
 conscience, FSCL, neural gas, GNG-U, batch k-means) gets the same
@@ -152,10 +158,12 @@ def legacy_comparison():
 
 
 if __name__ == "__main__":
+    PARTS = ["legacy", *scenarios.SCENARIOS, "S"]
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--only", choices=["legacy", "A", "B", "C", "D", "E", "S"],
-                        help="run a single part instead of everything "
-                             "(results/tables.md then holds only that part)")
+    parser.add_argument("--only", nargs="+", choices=PARTS, metavar="PART",
+                        help="run only these parts (legacy, a scenario letter, "
+                             "S = sensitivity sweeps) and merge them into the "
+                             "existing <out>/results.json")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1,
                         help="worker processes (results do not depend on it)")
     parser.add_argument("--trials", type=int, default=scenarios.N_TRIALS,
@@ -166,35 +174,40 @@ if __name__ == "__main__":
     parser.add_argument("--replot", action="store_true",
                         help="rebuild tables and figures from <out>/results.json")
     args = parser.parse_args()
+    have_results = os.path.exists(os.path.join(args.out, "results.json"))
 
-    if args.replot or args.only == "S":
+    if args.replot:
         results, sens = scenarios.load_results(args.out)
-        if args.only == "S":
-            sens = scenarios.run_sensitivity(results, jobs=args.jobs)
-        else:
-            for res in results.values():
-                scenarios.plot_scenario(res, args.out)
-        if sens:
-            scenarios.plot_sensitivity(sens, results, args.out)
+        for res in results.values():
+            scenarios.plot_scenario(res, args.out)
+        scenarios.plot_sensitivity(sens, results, args.out)
+        scenarios.plot_overview(results, args.out)
         scenarios.save_results(results, args.out, sens)
         raise SystemExit
 
-    if args.only in (None, "legacy"):
+    parts = args.only or PARTS
+    if "legacy" in parts:
         legacy_comparison()
 
-    keys = [k for k in scenarios.SCENARIOS if args.only in (None, k)]
-    if keys:
+    keys = [k for k in scenarios.SCENARIOS if k in parts]
+    if keys or "S" in parts:
         os.makedirs(args.out, exist_ok=True)
-        results = {}
+        results, sens = {}, {}
+        if args.only and have_results:          # keep what is not re-run
+            results, sens = scenarios.load_results(args.out)
         for key in keys:
             res = scenarios.run_scenario(key, jobs=args.jobs, n_trials=args.trials,
                                          eval_seeds=tuple(range(args.seeds)))
             results[key] = res
+            results = {k: results[k] for k in scenarios.SCENARIOS if k in results}
             print(f"\n{scenarios.SCENARIOS[key]['title']}\n"
                   f"{scenarios.scenario_table(res)}\n")
             scenarios.plot_scenario(res, args.out)
-            scenarios.save_results(results, args.out)   # rewritten after each part
-        if args.only is None:
-            sens = scenarios.run_sensitivity(results, jobs=args.jobs)
+            scenarios.save_results(results, args.out, sens)  # after each part
+        if "S" in parts:
+            sens.update(scenarios.run_sensitivity(results, jobs=args.jobs,
+                                                  scenarios=keys or None))
+            sens = {k: sens[k] for k in scenarios.SCENARIOS if k in sens}
             scenarios.plot_sensitivity(sens, results, args.out)
-            scenarios.save_results(results, args.out, sens)
+        scenarios.plot_overview(results, args.out)
+        scenarios.save_results(results, args.out, sens)
