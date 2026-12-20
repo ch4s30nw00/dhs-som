@@ -67,6 +67,19 @@ in the tables below).
    mechanism beats a plain SOM with k-means++ seeding by more than 1%. On the
    image data the best model is neural gas, which does not detect dead units at
    all: it updates every unit on every sample.
+8. **Where few units die, soft competition is what helps, for two separable
+   reasons** (part N, an ablation of neural gas). Its *annealing* (a wide range
+   early) makes the result independent of the initialization; on stationary
+   image data that is the whole gain, and it is no larger than what k-means++
+   seeding gives a plain SOM (within about 1%). Its *residual softness* (a range
+   of about 0.3–1 late in training, so that the second-nearest unit still takes
+   a few percent to a third of the winner's step) is what follows a shift: with
+   a hard end neural gas recovers nothing in C and G, while a constant soft
+   range without any annealing comes within 2% of neural gas in six of seven
+   scenarios. Soft competition and re-seeding fix different problems, and
+   combining them is robust: neural gas plus the gate of the adaptive variant
+   is within 4% of the best tunable model on all seven scenarios of part N; the
+   only other model that stays within 5% is GNG-U (3%).
 
 ## Background
 
@@ -170,27 +183,31 @@ and its simplifications. The ones that matter for reading the results:
 | `dhs_som.py` | `DHSSOM` (original rule) and `AdaptiveDHSSOM` (win-frequency-gated pull) |
 | `kmeans.py` | `BatchKMeans` — Lloyd's algorithm with `k = n_nodes`, same interface |
 | `baselines.py` | `ConscienceSOM`, `FSCLSOM`, `NeuralGas`, `GNGU` |
-| `scenarios.py` | Scenarios A–L, random search, multi-seed evaluation, sensitivity sweeps, tables, figures |
-| `experiments.py` | Entry point: original single-seed comparison + all scenarios + sweeps |
+| `ablations.py` | `ConstantRankSOM`, `NeuralGasReseed` — ablation models of part N |
+| `scenarios.py` | Scenarios A–L, random search, multi-seed evaluation, sensitivity sweeps, part N, tables, figures |
+| `experiments.py` | Entry point: original single-seed comparison + all scenarios + sweeps + part N |
 | `results/` | Output of `experiments.py`: `tables.md`, `results.json`, `*.png` |
 
 ## Run
 
 ```bash
-python experiments.py                 # everything: original comparison, scenarios A-L, sweeps
+python experiments.py                 # everything: original comparison, scenarios A-L, sweeps, part N
 python experiments.py --only legacy   # original single-seed comparison -> comparison.png
 python experiments.py --only C        # a single scenario (A ... L)
 python experiments.py --only F G S    # several parts; S = sensitivity sweeps of the
                                       # scenarios named with it (of all scenarios if alone)
+python experiments.py --only N        # part N (neural gas ablation), on top of the scenario
+                                      # results already in results/results.json
 python experiments.py --replot        # rebuild tables/figures from results/results.json
 python som.py                         # baseline demo (10x10 grid, RGB color data)
 ```
 
 Requires Python 3.10+, `numpy`, `matplotlib` (no other dependencies). With
 `--only`, the parts that are run replace their entries in `results/results.json`
-and everything else is kept. The full run trains about 11,900 models; the
-committed results took about 100 minutes on a 4-core laptop (A–E with their
-sweeps: 61 minutes, F–L with their sweeps: 39 minutes). It is deterministic and
+and everything else is kept. The full run trains about 15,700 models; the
+committed results took about 160 minutes on a 4-core laptop (A–E with their
+sweeps: 61 minutes, F–L with their sweeps: 39 minutes, part N: 61 minutes while
+a second job was using the same CPU). It is deterministic and
 independent of `--jobs`. Scenarios I–L read the photograph that ships with
 matplotlib (`sample_data/grace_hopper.jpg`); their numbers depend on that file
 and on its JPEG decoding. `--trials` and `--seeds` shrink the
@@ -292,6 +309,13 @@ placed where there is no data, not "far" initialization as such.
 - **Sensitivity sweeps**: around the selected configuration of the adaptive
   variant, `phi`, `beta` and `theta` are varied one at a time on the evaluation
   seeds of the WTA scenarios (A, B, C, F–L).
+- **Part N (ablation of neural gas)**: five variants of neural gas (described in
+  section N) go through the same search and evaluation on the scenarios with a
+  shift and on the image data (C, G, H, I–L), and the neighborhood range of
+  neural gas is swept one value at a time. Part N adds one metric, the
+  **effective number of units**: exp(entropy) of the shares of the evaluation
+  samples per unit. It is 36 for a uniformly used codebook and drops when units
+  are alive but hardly used, which the dead ratio does not show.
 
 Search ranges (log-uniform):
 
@@ -307,6 +331,7 @@ Search ranges (log-uniform):
 | `bias` | [0.1, 1e+03] | Conscience |
 | `lam0` | [1, 18] | Neural gas |
 | `lam_end` | [0.01, 1] | Neural gas |
+| `lam_c` | [0.05, 5] | Rank-soft constant (part N) |
 | `eps_b` | [0.01, 0.5] | GNG-U |
 | `eps_n` | [0.0001, 0.05] | GNG-U |
 | `a_max` | [10, 200] | GNG-U |
@@ -709,7 +734,8 @@ Distribution shift:
   oracle in J and ahead of it in L, where re-seeding k-means on one block leaves
   10% of the clusters empty. GNG-U follows (14% and 4%). The plain SOM is not held
   back by dead units there (at most 5%), so the gain of these two comes from how
-  they move the live units, which a dead-unit mechanism does not change.
+  they move the live units, which a dead-unit mechanism does not change. Part N
+  below takes neural gas apart to see where its gain comes from.
 
 Sensitivity to the pull coefficient in F–L:
 
@@ -723,6 +749,118 @@ Sensitivity to the pull coefficient in F–L:
   `pull="nearest"` is flat in all four; `pull="all"` improves by 8% from
   `phi = 0.05` to `phi = 0.9` in J. In F and K the selected gate never fires, so
   the two pull modes coincide.
+
+### N. Why does neural gas do well where few units die?
+
+Neural gas differs from winner-takes-all learning in two ways at once. The
+competition is *soft*: every unit moves toward every sample, with a step that
+decays with its distance rank, `exp(-rank / lambda)`. And the softness is
+*annealed*: the range `lambda` starts wide (`lam0`) and shrinks to `lam_end`.
+Part N runs variants that keep one ingredient each:
+
+| variant | what it tests |
+|---|---|
+| `Neural gas forgy (hard end)` | annealing only: `lam_end = 0.001`, so the range is below 0.16 from epoch 14 on (the second-nearest unit takes under 0.2% of the winner's step) and the rule is WTA for the second half of training |
+| `Rank-soft constant forgy` | softness only: the same range `lam_c` in every epoch, no annealing |
+| `SOM forgy (sigma0=1)` | softness over the lattice instead of the distance rank: the four lattice neighbors of the winner take 61% of its step, in every epoch |
+| `Neural gas kmeans++` | another initialization |
+| `Neural gas + re-seeding forgy` | neural gas plus the win-frequency gate of the adaptive variant (`pull="nearest"`) |
+
+They use the protocol of the scenarios (16 search trials, tuning seeds 100–102,
+evaluation seeds 0–9) on C, G, H and I–L. Five models of the main experiments
+are re-run with the configuration selected there, to record the effective number
+of units for them; the code checks that these re-runs reproduce the main curves
+exactly. Cells: selection criterion (ratio to SOM (forgy) on the same seeds,
+final effective number of units out of 36).
+
+<!-- ABLATION_OVERVIEW:begin -->
+| model | C. Distribution shift | G. Overlapping clusters, shift | H. Gradual shift | I. Image colors, stream | J. Image colors, shift | K. Image patches, stream | L. Image patches, shift |
+|---|---|---|---|---|---|---|---|
+| SOM forgy | 0.0530 (1.00x, 4.0 eff.) | 0.2400 (1.00x, 26.6 eff.) | 0.0488 (1.00x, 4.0 eff.) | 0.0384 (1.00x, 24.4 eff.) | 0.0446 (1.00x, 19.1 eff.) | 0.1508 (1.00x, 20.6 eff.) | 0.1673 (1.00x, 15.1 eff.) |
+| SOM kmeans++ | 0.0530 (1.00x, 4.0 eff.) | 0.2389 (1.00x, 27.8 eff.) | 0.0487 (1.00x, 4.0 eff.) | 0.0370 (0.96x, 25.6 eff.) | 0.0411 (0.92x, 20.8 eff.) | 0.1473 (0.98x, 20.0 eff.) | 0.1643 (0.99x, 14.7 eff.) |
+| Adaptive-nearest forgy | 0.0238 (0.45x, 32.8 eff.) | 0.2085 (0.87x, 34.6 eff.) | 0.0299 (0.61x, 32.4 eff.) | 0.0386 (1.00x, 26.4 eff.) | 0.0407 (0.92x, 27.8 eff.) | 0.1494 (0.99x, 23.6 eff.) | 0.1695 (1.01x, 15.2 eff.) |
+| GNG-U | 0.0241 (0.45x, 30.0 eff.) | 0.2094 (0.87x, 34.5 eff.) | 0.0307 (0.63x, 30.0 eff.) | 0.0375 (0.98x, 22.5 eff.) | 0.0379 (0.86x, 24.3 eff.) | 0.1495 (0.99x, 16.9 eff.) | 0.1589 (0.96x, 17.1 eff.) |
+| Neural gas forgy | 0.0285 (0.53x, 27.7 eff.) | 0.2213 (0.92x, 34.6 eff.) | 0.0372 (0.76x, 16.8 eff.) | 0.0368 (0.96x, 24.4 eff.) | 0.0378 (0.86x, 24.0 eff.) | 0.1460 (0.97x, 22.9 eff.) | 0.1567 (0.94x, 20.0 eff.) |
+| Neural gas forgy (hard end) | 0.0530 (1.00x, 4.0 eff.) | 0.2385 (0.99x, 26.9 eff.) | 0.0451 (0.92x, 7.0 eff.) | 0.0365 (0.95x, 27.0 eff.) | 0.0404 (0.92x, 20.1 eff.) | 0.1456 (0.97x, 22.6 eff.) | 0.1587 (0.95x, 17.6 eff.) |
+| Rank-soft constant forgy | 0.0319 (0.60x, 26.3 eff.) | 0.2249 (0.94x, 33.4 eff.) | 0.0369 (0.75x, 20.7 eff.) | 0.0374 (0.97x, 25.5 eff.) | 0.0386 (0.87x, 26.1 eff.) | 0.1471 (0.98x, 21.5 eff.) | 0.1581 (0.95x, 20.2 eff.) |
+| SOM forgy (sigma0=1) | 0.0347 (0.65x, 21.4 eff.) | 0.2473 (1.03x, 33.4 eff.) | 0.0411 (0.84x, 22.1 eff.) | 0.0470 (1.22x, 24.9 eff.) | 0.0461 (1.04x, 24.8 eff.) | 0.1635 (1.08x, 23.6 eff.) | 0.1751 (1.05x, 24.5 eff.) |
+| Neural gas kmeans++ | 0.0285 (0.53x, 27.7 eff.) | 0.2214 (0.92x, 33.1 eff.) | 0.0372 (0.76x, 16.7 eff.) | 0.0369 (0.96x, 28.0 eff.) | 0.0376 (0.85x, 23.8 eff.) | 0.1456 (0.97x, 22.3 eff.) | 0.1575 (0.95x, 20.8 eff.) |
+| Neural gas + re-seeding forgy | 0.0244 (0.46x, 32.7 eff.) | 0.2107 (0.88x, 33.9 eff.) | 0.0311 (0.64x, 30.0 eff.) | 0.0365 (0.95x, 24.9 eff.) | 0.0386 (0.87x, 24.2 eff.) | 0.1463 (0.97x, 23.5 eff.) | 0.1582 (0.95x, 16.7 eff.) |
+<!-- ABLATION_OVERVIEW:end -->
+
+![ablation overview](results/ablation_overview.png)
+
+- **Stationary image data (I, K): the gain is the annealing, and it is the size
+  of a better initialization.** With a hard end neural gas is as good as with
+  its tuned final range (0.99 and 1.00 times the criterion of neural gas), so
+  late softness adds nothing here. Both are 3–5% better than SOM (forgy), but SOM (kmeans++) is too: neural
+  gas is 0.5% and 0.9% below it (better on 4 and 7 of 10 seeds), the hard-end
+  variant 1.3% and 1.2% (7 and 9 of 10). A wide initial range makes neural gas
+  forget where it started — with Forgy and with k-means++ initialization its
+  criterion differs by at most 0.5% in all seven scenarios — and that is worth
+  about as much as seeding a plain SOM well.
+- **After a shift what matters is that the competition is still soft.** Under
+  every shift the search selects a neural gas whose range is still 1.0–2.4 at the
+  shift epoch (`lam_end` 0.30–0.46). With a hard end the recovery is gone where
+  units die: 1.00× in C (4 effective units, 88.9% dead, like the plain SOM),
+  0.99× in G, 0.92× instead of 0.76× in H. On the image colors (J) the hard-end
+  variant keeps 8 of the 14 percentage points (0.92× instead of 0.86×, worse than
+  neural gas on 10/10 seeds), which is the level of SOM (kmeans++); on the image
+  patches (L) it loses nothing (0.95× vs 0.94×).
+- **Annealing is not needed for that.** A constant range without any annealing
+  is within 2% of neural gas in six of the seven scenarios (G, H, I, J, K, L:
+  ratio 0.99–1.02); only in C is it 12% behind (0.60× vs 0.53×).
+- **Soft over the distance rank, not over the lattice.** Updating the four
+  lattice neighbors instead helps only where most units die (C 0.65×, H 0.84×)
+  and is 3–22% worse than the plain SOM in the other five scenarios. The lattice
+  variant has no tunable strength, so this compares one fixed neighborhood with
+  a tuned rank range.
+
+How soft the competition has to stay (ratio to SOM (forgy); red: neural gas as a
+function of its final range, violet: the constant range):
+
+![ablation range](results/ablation_range.png)
+
+- A range up to 0.1 is WTA: the constant-range model then equals a plain SOM
+  with the same learning rate. The useful band is narrow and the same
+  everywhere: the constant range is best at 1 in five of seven scenarios (at 0.5
+  in I, level between 1 and 2 in C), and neural gas is best with a final range
+  of 0.3 in five of seven (flat in K and L, where every final range up to 0.3
+  gives 0.94–0.97×). That is a second-nearest unit taking between 4% and 37% of
+  the winner's step.
+- Softer than that costs accuracy: a constant range of 5 is between 14% worse
+  than the plain SOM and twice its error in every scenario, and a final range of 1 is worse than 0.3 in
+  all seven.
+
+Quantization error and codebook usage around the abrupt shifts:
+
+![ablation curves](results/ablation_curves.png)
+
+- **A shift unbalances the codebook much more than the dead ratio says.** In the
+  first block after the shift the effective number of units of SOM (forgy) falls
+  from 21.8 to 15.7 on the image colors (4.7% dead) and from 21.9 to 13.0 on the
+  image patches (1.4% dead); neural gas stays at 24.0 and 23.1. Units that still
+  win an occasional sample are not dead, so no dead-unit gate fires, but the
+  codebook is spent on the wrong region.
+- **Balanced usage is not the goal, though.** The adaptive variant ends at 27.8
+  effective units in J and is 8% better than the plain SOM, neural gas at 24.0
+  and is 14% better; the lattice variant has the most balanced codebook in L
+  (24.5) and the highest error. Even on stationary image data a well-trained
+  codebook uses 17–28 effective units, not 36. The metric shows that a shift
+  misallocates the codebook; it does not rank the models.
+- **Soft competition and re-seeding fix different problems, and they combine.**
+  Neural gas recovers from a shift onto uncovered data only partially (C: 10%
+  dead, H: 48% dead), and pays for it before the shift: its selected
+  configuration in C has an error of 0.0389 at epoch 14, where the plain SOM has
+  0.0245. Adding the gate of the adaptive variant brings it to 0.46× in C, 0.88×
+  in G and 0.64× in H (15%, 5% and 16% below neural gas, 10/10 seeds each; 1–4%
+  above the adaptive variant) and leaves it level with neural gas on the image
+  data (0.99–1.02×), where it is 2–6% below the adaptive variant. Over the seven
+  scenarios its largest distance to the best tunable model is 4.0%; GNG-U, which
+  also combines a neighborhood update with relocation, has 2.9%, the adaptive
+  variant 8.2% and neural gas 24.6%. On the image data the search turns the
+  re-seeding almost off (`phi` < 0.01 in J and K), and the combination has six
+  hyperparameters for the same 16 trials.
 
 ## Answers
 
@@ -759,7 +897,13 @@ Sensitivity to the pull coefficient in F–L:
   every sweep in which the pull has an effect (A, B, C, G, H).
 - *Dead units are not the whole story on real data.* On the image data the
   models that update more than the winner (neural gas, GNG-U) are the best ones
-  although almost no unit is dead; these experiments do not isolate why.
+  although almost no unit is dead. Part N separates two reasons: annealing from a
+  wide range replaces a good initialization (worth about as much as k-means++
+  seeding), and a small residual softness, with the second-nearest unit taking
+  a few percent to a third of the winner's step, lets the codebook follow a
+  shift that leaves units alive but badly placed. A dead-unit gate cannot see
+  that case, and soft competition alone does not fully recover from a shift
+  onto uncovered data; the two are complementary.
 
 **Where does that leave DHS-SOM?**
 
@@ -793,6 +937,12 @@ Sensitivity to the pull coefficient in F–L:
   is small for GNG-U, which has five hyperparameters.
 - The sensitivity sweeps vary one hyperparameter at a time around one selected
   configuration; interactions (for example `phi` with `beta`) are not explored.
+- Part N explains the behavior of neural gas by removing ingredients, not by
+  measuring the mechanism directly: that soft updates let the neighbors of a
+  winner follow it into a newly populated region is an interpretation of the
+  ablation. Its lattice variant has a fixed neighborhood strength, its
+  combination model has six hyperparameters for 16 search trials, and the
+  effective number of units describes usage without being a quality measure.
 - In the neighborhood regime only one neighborhood schedule (`sigma0 = 3`,
   decaying to 1) is tested, hyperparameters are selected by QE only, and
   topographic error is the only topology measure. A selection criterion that

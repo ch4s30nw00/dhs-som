@@ -11,6 +11,7 @@
 | `bias` | [0.1, 1e+03] | Conscience |
 | `lam0` | [1, 18] | Neural gas |
 | `lam_end` | [0.01, 1] | Neural gas |
+| `lam_c` | [0.05, 5] | Rank-soft constant (part N) |
 | `eps_b` | [0.01, 0.5] | GNG-U |
 | `eps_n` | [0.0001, 0.05] | GNG-U |
 | `a_max` | [10, 200] | GNG-U |
@@ -1790,3 +1791,430 @@ mean QE over epochs 15..29 (mean ± std over the evaluation seeds) and final dea
 | 0.2 | 0.1665 ± 0.0264 (dead 0.0%) |
 | 0.3 | 0.1667 ± 0.0251 (dead 0.0%) |
 | 0.5 | 0.1677 ± 0.0246 (dead 0.0%) |
+
+## Part N: what makes neural gas work
+
+Selection criterion of each scenario (mean over the evaluation seeds); in brackets its ratio to SOM forgy (mean of the per-seed ratios) and the final effective number of units (of 36). The first 5 rows are models of the main experiments, re-run with the configuration selected there.
+
+### N: overview
+
+| model | C. Distribution shift | G. Overlapping clusters, shift | H. Gradual shift | I. Image colors, stream | J. Image colors, shift | K. Image patches, stream | L. Image patches, shift |
+|---|---|---|---|---|---|---|---|
+| SOM forgy | 0.0530 (1.00x, 4.0 eff.) | 0.2400 (1.00x, 26.6 eff.) | 0.0488 (1.00x, 4.0 eff.) | 0.0384 (1.00x, 24.4 eff.) | 0.0446 (1.00x, 19.1 eff.) | 0.1508 (1.00x, 20.6 eff.) | 0.1673 (1.00x, 15.1 eff.) |
+| SOM kmeans++ | 0.0530 (1.00x, 4.0 eff.) | 0.2389 (1.00x, 27.8 eff.) | 0.0487 (1.00x, 4.0 eff.) | 0.0370 (0.96x, 25.6 eff.) | 0.0411 (0.92x, 20.8 eff.) | 0.1473 (0.98x, 20.0 eff.) | 0.1643 (0.99x, 14.7 eff.) |
+| Adaptive-nearest forgy | 0.0238 (0.45x, 32.8 eff.) | 0.2085 (0.87x, 34.6 eff.) | 0.0299 (0.61x, 32.4 eff.) | 0.0386 (1.00x, 26.4 eff.) | 0.0407 (0.92x, 27.8 eff.) | 0.1494 (0.99x, 23.6 eff.) | 0.1695 (1.01x, 15.2 eff.) |
+| GNG-U | 0.0241 (0.45x, 30.0 eff.) | 0.2094 (0.87x, 34.5 eff.) | 0.0307 (0.63x, 30.0 eff.) | 0.0375 (0.98x, 22.5 eff.) | 0.0379 (0.86x, 24.3 eff.) | 0.1495 (0.99x, 16.9 eff.) | 0.1589 (0.96x, 17.1 eff.) |
+| Neural gas forgy | 0.0285 (0.53x, 27.7 eff.) | 0.2213 (0.92x, 34.6 eff.) | 0.0372 (0.76x, 16.8 eff.) | 0.0368 (0.96x, 24.4 eff.) | 0.0378 (0.86x, 24.0 eff.) | 0.1460 (0.97x, 22.9 eff.) | 0.1567 (0.94x, 20.0 eff.) |
+| Neural gas forgy (hard end) | 0.0530 (1.00x, 4.0 eff.) | 0.2385 (0.99x, 26.9 eff.) | 0.0451 (0.92x, 7.0 eff.) | 0.0365 (0.95x, 27.0 eff.) | 0.0404 (0.92x, 20.1 eff.) | 0.1456 (0.97x, 22.6 eff.) | 0.1587 (0.95x, 17.6 eff.) |
+| Rank-soft constant forgy | 0.0319 (0.60x, 26.3 eff.) | 0.2249 (0.94x, 33.4 eff.) | 0.0369 (0.75x, 20.7 eff.) | 0.0374 (0.97x, 25.5 eff.) | 0.0386 (0.87x, 26.1 eff.) | 0.1471 (0.98x, 21.5 eff.) | 0.1581 (0.95x, 20.2 eff.) |
+| SOM forgy (sigma0=1) | 0.0347 (0.65x, 21.4 eff.) | 0.2473 (1.03x, 33.4 eff.) | 0.0411 (0.84x, 22.1 eff.) | 0.0470 (1.22x, 24.9 eff.) | 0.0461 (1.04x, 24.8 eff.) | 0.1635 (1.08x, 23.6 eff.) | 0.1751 (1.05x, 24.5 eff.) |
+| Neural gas kmeans++ | 0.0285 (0.53x, 27.7 eff.) | 0.2214 (0.92x, 33.1 eff.) | 0.0372 (0.76x, 16.7 eff.) | 0.0369 (0.96x, 28.0 eff.) | 0.0376 (0.85x, 23.8 eff.) | 0.1456 (0.97x, 22.3 eff.) | 0.1575 (0.95x, 20.8 eff.) |
+| Neural gas + re-seeding forgy | 0.0244 (0.46x, 32.7 eff.) | 0.2107 (0.88x, 33.9 eff.) | 0.0311 (0.64x, 30.0 eff.) | 0.0365 (0.95x, 24.9 eff.) | 0.0386 (0.87x, 24.2 eff.) | 0.1463 (0.97x, 23.5 eff.) | 0.1582 (0.95x, 16.7 eff.) |
+
+### N: scenario C. Distribution shift
+
+Selection criterion: mean QE over epochs 15..29 (mean over tuning seeds [100, 101, 102]); evaluation seeds [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]; 16 search trial(s) per ablation model.
+
+| model | post-shift mean QE (15..29) | QE @14 (pre-shift) | QE @15 | final QE (@29) | dead % @14 | final dead % | eff. units @14 | eff. units @15 | final eff. units | better than SOM forgy (seeds of 10) | selected hyperparameters |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Adaptive-nearest forgy | 0.0238 ± 0.0043 | 0.0241 ± 0.0041 | 0.0270 ± 0.0046 | 0.0233 ± 0.0042 | 0.0 ± 0.0 | 0.0 ± 0.0 | 32.5 ± 0.6 | 31.3 ± 1.4 | 32.8 ± 0.5 | 10 | alpha0=0.125, phi=0.997, beta=0.00502, theta=0.194 |
+| GNG-U | 0.0241 ± 0.0042 | 0.0240 ± 0.0040 | 0.0318 ± 0.0039 | 0.0232 ± 0.0044 | 0.0 ± 0.0 | 0.0 ± 0.0 | 30.1 ± 1.3 | 19.5 ± 1.5 | 30.0 ± 0.6 | 10 | eps_b=0.203, eps_n=0.00812, a_max=12.4, lam=23.9, k=22.2 |
+| Neural gas + re-seeding forgy | 0.0244 ± 0.0043 | 0.0277 ± 0.0042 | 0.0281 ± 0.0047 | 0.0234 ± 0.0042 | 0.0 ± 0.0 | 0.0 ± 0.0 | 31.9 ± 0.8 | 31.4 ± 0.9 | 32.7 ± 0.5 | 10 | alpha0=0.125, lam0=5.65, lam_end=0.296, phi=0.997, beta=0.00502, theta=0.194 |
+| Neural gas kmeans++ | 0.0285 ± 0.0045 | 0.0389 ± 0.0043 | 0.0389 ± 0.0049 | 0.0247 ± 0.0044 | 18.9 ± 4.4 | 10.6 ± 1.1 | 22.7 ± 2.0 | 20.9 ± 1.9 | 27.7 ± 1.0 | 10 | alpha0=0.413, lam0=14.2, lam_end=0.458 |
+| Neural gas forgy | 0.0285 ± 0.0045 | 0.0389 ± 0.0043 | 0.0389 ± 0.0049 | 0.0247 ± 0.0044 | 18.6 ± 4.7 | 10.3 ± 1.3 | 22.7 ± 2.1 | 20.8 ± 1.9 | 27.7 ± 1.0 | 10 | alpha0=0.413, lam0=14.2, lam_end=0.458 |
+| Rank-soft constant forgy | 0.0319 ± 0.0050 | 0.0295 ± 0.0045 | 0.0380 ± 0.0055 | 0.0296 ± 0.0049 | 4.2 ± 1.4 | 16.7 ± 3.7 | 29.5 ± 1.4 | 17.4 ± 1.0 | 26.3 ± 1.5 | 10 | alpha0=0.66, lam_c=1.33 |
+| SOM forgy (sigma0=1) | 0.0347 ± 0.0061 | 0.0340 ± 0.0047 | 0.0412 ± 0.0067 | 0.0332 ± 0.0060 | 28.9 ± 2.2 | 27.2 ± 2.7 | 21.6 ± 1.4 | 14.7 ± 2.4 | 21.4 ± 1.6 | 10 | alpha0=0.173 |
+| SOM kmeans++ | 0.0530 ± 0.0059 | 0.0246 ± 0.0042 | 0.0538 ± 0.0058 | 0.0528 ± 0.0059 | 0.0 ± 0.0 | 88.9 ± 0.0 | 26.5 ± 1.3 | 4.0 ± 0.0 | 4.0 ± 0.0 | 7 | alpha0=0.0513 |
+| Neural gas forgy (hard end) | 0.0530 ± 0.0059 | 0.0269 ± 0.0041 | 0.0539 ± 0.0058 | 0.0528 ± 0.0059 | 18.6 ± 2.8 | 88.9 ± 0.0 | 24.5 ± 1.2 | 4.0 ± 0.0 | 4.0 ± 0.0 | 5 | alpha0=0.0513, lam0=10.6 |
+| SOM forgy | 0.0530 ± 0.0059 | 0.0245 ± 0.0043 | 0.0539 ± 0.0058 | 0.0528 ± 0.0059 | 0.0 ± 0.0 | 88.9 ± 0.0 | 29.2 ± 1.5 | 4.0 ± 0.0 | 4.0 ± 0.0 | - | alpha0=0.0513 |
+
+### N: scenario G. Overlapping clusters, shift
+
+Selection criterion: mean QE over epochs 15..29 (mean over tuning seeds [100, 101, 102]); evaluation seeds [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]; 16 search trial(s) per ablation model.
+
+| model | post-shift mean QE (15..29) | QE @14 (pre-shift) | QE @15 | final QE (@29) | dead % @14 | final dead % | eff. units @14 | eff. units @15 | final eff. units | better than SOM forgy (seeds of 10) | selected hyperparameters |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Adaptive-nearest forgy | 0.2085 ± 0.0027 | 0.2018 ± 0.0024 | 0.2335 ± 0.0051 | 0.2042 ± 0.0031 | 0.0 ± 0.0 | 0.0 ± 0.0 | 34.7 ± 0.3 | 31.6 ± 0.8 | 34.6 ± 0.3 | 10 | alpha0=0.125, phi=0.997, beta=0.00502, theta=0.194 |
+| GNG-U | 0.2094 ± 0.0027 | 0.2007 ± 0.0022 | 0.2469 ± 0.0054 | 0.2036 ± 0.0033 | 0.0 ± 0.0 | 0.0 ± 0.0 | 34.4 ± 0.3 | 28.3 ± 1.3 | 34.5 ± 0.4 | 10 | eps_b=0.0877, eps_n=0.000125, a_max=56.4, lam=38.8, k=7.88 |
+| Neural gas + re-seeding forgy | 0.2107 ± 0.0033 | 0.2040 ± 0.0029 | 0.2372 ± 0.0049 | 0.2067 ± 0.0037 | 0.0 ± 0.0 | 0.0 ± 0.0 | 34.6 ± 0.3 | 29.6 ± 1.6 | 33.9 ± 0.5 | 10 | alpha0=0.226, lam0=1.27, lam_end=0.139, phi=0.0972, beta=0.00703, theta=0.135 |
+| Neural gas forgy | 0.2213 ± 0.0028 | 0.2547 ± 0.0042 | 0.2539 ± 0.0055 | 0.2058 ± 0.0029 | 0.0 ± 0.0 | 0.0 ± 0.0 | 33.5 ± 0.8 | 32.9 ± 0.8 | 34.6 ± 0.3 | 10 | alpha0=0.413, lam0=14.2, lam_end=0.458 |
+| Neural gas kmeans++ | 0.2214 ± 0.0033 | 0.2218 ± 0.0032 | 0.2515 ± 0.0086 | 0.2104 ± 0.0034 | 0.0 ± 0.0 | 2.5 ± 2.3 | 34.5 ± 0.4 | 26.2 ± 2.1 | 33.1 ± 0.8 | 10 | alpha0=0.522, lam0=2.78, lam_end=0.393 |
+| Rank-soft constant forgy | 0.2249 ± 0.0040 | 0.2088 ± 0.0031 | 0.2632 ± 0.0078 | 0.2146 ± 0.0042 | 0.0 ± 0.0 | 3.1 ± 3.6 | 35.1 ± 0.3 | 22.3 ± 2.0 | 33.4 ± 1.3 | 10 | alpha0=0.257, lam_c=0.988 |
+| Neural gas forgy (hard end) | 0.2385 ± 0.0046 | 0.2112 ± 0.0029 | 0.2789 ± 0.0122 | 0.2271 ± 0.0038 | 0.0 ± 0.0 | 17.5 ± 4.3 | 33.6 ± 0.6 | 18.3 ± 2.3 | 26.9 ± 1.3 | 6 | alpha0=0.413, lam0=14.2 |
+| SOM kmeans++ | 0.2389 ± 0.0062 | 0.2155 ± 0.0035 | 0.2771 ± 0.0169 | 0.2250 ± 0.0051 | 0.0 ± 0.0 | 15.3 ± 5.9 | 32.9 ± 0.5 | 18.9 ± 2.9 | 27.8 ± 1.5 | 7 | alpha0=0.5 |
+| SOM forgy | 0.2400 ± 0.0064 | 0.2113 ± 0.0023 | 0.2783 ± 0.0112 | 0.2272 ± 0.0054 | 0.0 ± 0.0 | 18.1 ± 5.2 | 33.3 ± 0.5 | 18.2 ± 2.2 | 26.6 ± 1.4 | - | alpha0=0.413 |
+| SOM forgy (sigma0=1) | 0.2473 ± 0.0055 | 0.2430 ± 0.0048 | 0.2561 ± 0.0093 | 0.2452 ± 0.0054 | 0.0 ± 0.0 | 0.0 ± 0.0 | 33.4 ± 0.7 | 30.5 ± 1.8 | 33.4 ± 1.0 | 3 | alpha0=0.181 |
+
+### N: scenario H. Gradual shift
+
+Selection criterion: mean QE over epochs 10..29 (mean over tuning seeds [100, 101, 102]); evaluation seeds [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]; 16 search trial(s) per ablation model.
+
+| model | mean QE from drift onset (10..29) | QE @9 (pre-drift) | final QE (@29) | dead % @9 | final dead % | eff. units @9 | final eff. units | better than SOM forgy (seeds of 10) | selected hyperparameters |
+|---|---|---|---|---|---|---|---|---|---|
+| Adaptive-nearest forgy | 0.0299 ± 0.0027 | 0.0268 ± 0.0044 | 0.0257 ± 0.0052 | 0.0 ± 0.0 | 0.0 ± 0.0 | 31.8 ± 0.9 | 32.4 ± 0.8 | 10 | alpha0=0.125, phi=0.997, beta=0.00502, theta=0.194 |
+| GNG-U | 0.0307 ± 0.0031 | 0.0272 ± 0.0045 | 0.0262 ± 0.0055 | 0.0 ± 0.0 | 0.0 ± 0.0 | 30.1 ± 1.1 | 30.0 ± 1.2 | 10 | eps_b=0.203, eps_n=0.00812, a_max=12.4, lam=23.9, k=22.2 |
+| Neural gas + re-seeding forgy | 0.0311 ± 0.0029 | 0.0279 ± 0.0042 | 0.0272 ± 0.0054 | 1.7 ± 1.4 | 3.1 ± 0.8 | 30.8 ± 1.3 | 30.0 ± 1.1 | 10 | alpha0=0.181, lam0=1.1, lam_end=0.0187, phi=0.644, beta=0.0122, theta=0.159 |
+| Rank-soft constant forgy | 0.0369 ± 0.0031 | 0.0303 ± 0.0046 | 0.0326 ± 0.0065 | 2.5 ± 2.6 | 35.8 ± 2.3 | 29.7 ± 1.6 | 20.7 ± 0.8 | 10 | alpha0=0.5, lam_c=1 |
+| Neural gas kmeans++ | 0.0372 ± 0.0034 | 0.0324 ± 0.0045 | 0.0333 ± 0.0066 | 8.9 ± 2.4 | 47.8 ± 3.2 | 28.3 ± 1.4 | 16.7 ± 1.0 | 10 | alpha0=0.522, lam0=2.78, lam_end=0.393 |
+| Neural gas forgy | 0.0372 ± 0.0034 | 0.0324 ± 0.0046 | 0.0334 ± 0.0066 | 10.0 ± 1.8 | 48.1 ± 3.1 | 28.1 ± 1.3 | 16.8 ± 1.0 | 10 | alpha0=0.522, lam0=2.78, lam_end=0.393 |
+| SOM forgy (sigma0=1) | 0.0411 ± 0.0030 | 0.0369 ± 0.0053 | 0.0343 ± 0.0060 | 28.6 ± 5.6 | 27.8 ± 2.8 | 22.0 ± 1.2 | 22.1 ± 1.1 | 10 | alpha0=0.257 |
+| Neural gas forgy (hard end) | 0.0451 ± 0.0041 | 0.0299 ± 0.0043 | 0.0486 ± 0.0077 | 9.7 ± 2.2 | 78.3 ± 1.7 | 28.2 ± 1.6 | 7.0 ± 0.6 | 10 | alpha0=0.5, lam0=18 |
+| SOM kmeans++ | 0.0487 ± 0.0038 | 0.0276 ± 0.0043 | 0.0543 ± 0.0070 | 0.6 ± 1.1 | 88.9 ± 0.0 | 27.0 ± 1.5 | 4.0 ± 0.0 | 6 | alpha0=0.181 |
+| SOM forgy | 0.0488 ± 0.0037 | 0.0274 ± 0.0046 | 0.0542 ± 0.0070 | 0.8 ± 1.3 | 88.9 ± 0.0 | 27.9 ± 1.7 | 4.0 ± 0.0 | - | alpha0=0.173 |
+
+### N: scenario I. Image colors, stream
+
+Selection criterion: final test QE (mean over tuning seeds [100, 101, 102]); evaluation seeds [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]; 16 search trial(s) per ablation model.
+
+| model | final test QE | mean test QE over stream | final dead % | final eff. units | better than SOM forgy (seeds of 10) | selected hyperparameters |
+|---|---|---|---|---|---|---|
+| Neural gas forgy (hard end) | 0.0365 ± 0.0008 | 0.0396 ± 0.0007 | 0.0 ± 0.0 | 27.0 ± 0.6 | 10 | alpha0=0.0637, lam0=4.65 |
+| Neural gas + re-seeding forgy | 0.0365 ± 0.0006 | 0.0547 ± 0.0011 | 0.0 ± 0.0 | 24.9 ± 0.6 | 9 | alpha0=0.173, lam0=12.9, lam_end=0.0195, phi=0.26, beta=0.000599, theta=0.0449 |
+| Neural gas forgy | 0.0368 ± 0.0007 | 0.0388 ± 0.0005 | 0.0 ± 0.0 | 24.4 ± 0.8 | 9 | alpha0=0.257, lam0=1.74, lam_end=0.244 |
+| Neural gas kmeans++ | 0.0369 ± 0.0007 | 0.0530 ± 0.0010 | 0.0 ± 0.0 | 28.0 ± 0.7 | 8 | alpha0=0.0513, lam0=10.6, lam_end=0.0482 |
+| SOM kmeans++ | 0.0370 ± 0.0014 | 0.0377 ± 0.0014 | 0.0 ± 0.0 | 25.6 ± 1.3 | 7 | alpha0=0.125 |
+| Rank-soft constant forgy | 0.0374 ± 0.0008 | 0.0392 ± 0.0006 | 0.0 ± 0.0 | 25.5 ± 1.1 | 7 | alpha0=0.413, lam_c=0.647 |
+| GNG-U | 0.0375 ± 0.0009 | 0.0425 ± 0.0007 | 0.0 ± 0.0 | 22.5 ± 0.6 | 7 | eps_b=0.0324, eps_n=0.00103, a_max=31.1, lam=54.3, k=269 |
+| SOM forgy | 0.0384 ± 0.0012 | 0.0407 ± 0.0007 | 0.0 ± 0.0 | 24.4 ± 0.8 | - | alpha0=0.413 |
+| Adaptive-nearest forgy | 0.0386 ± 0.0008 | 0.0401 ± 0.0008 | 0.0 ± 0.0 | 26.4 ± 0.9 | 5 | alpha0=0.257, phi=0.00364, beta=0.00272, theta=0.13 |
+| SOM forgy (sigma0=1) | 0.0470 ± 0.0014 | 0.0488 ± 0.0013 | 0.3 ± 0.8 | 24.9 ± 1.1 | 0 | alpha0=0.181 |
+
+### N: scenario J. Image colors, shift
+
+Selection criterion: mean QE over epochs 15..29 (mean over tuning seeds [100, 101, 102]); evaluation seeds [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]; 16 search trial(s) per ablation model.
+
+| model | post-shift mean QE (15..29) | QE @14 (pre-shift) | QE @15 | final QE (@29) | dead % @14 | final dead % | eff. units @14 | eff. units @15 | final eff. units | better than SOM forgy (seeds of 10) | selected hyperparameters |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Neural gas kmeans++ | 0.0376 ± 0.0056 | 0.0337 ± 0.0064 | 0.0404 ± 0.0051 | 0.0366 ± 0.0058 | 0.0 ± 0.0 | 0.3 ± 0.8 | 22.5 ± 5.3 | 23.7 ± 4.9 | 23.8 ± 5.9 | 9 | alpha0=0.522, lam0=2.78, lam_end=0.393 |
+| Neural gas forgy | 0.0378 ± 0.0057 | 0.0339 ± 0.0064 | 0.0407 ± 0.0050 | 0.0367 ± 0.0061 | 0.3 ± 0.8 | 0.3 ± 0.8 | 22.5 ± 5.5 | 24.0 ± 5.1 | 24.0 ± 5.9 | 9 | alpha0=0.522, lam0=2.78, lam_end=0.393 |
+| GNG-U | 0.0379 ± 0.0056 | 0.0331 ± 0.0053 | 0.0399 ± 0.0048 | 0.0375 ± 0.0061 | 0.8 ± 1.8 | 0.3 ± 0.8 | 19.0 ± 5.8 | 22.4 ± 6.0 | 24.3 ± 4.7 | 9 | eps_b=0.203, eps_n=0.00812, a_max=12.4, lam=23.9, k=22.2 |
+| Rank-soft constant forgy | 0.0386 ± 0.0061 | 0.0331 ± 0.0063 | 0.0412 ± 0.0054 | 0.0377 ± 0.0061 | 0.3 ± 0.8 | 0.0 ± 0.0 | 22.8 ± 5.1 | 23.5 ± 4.8 | 26.1 ± 5.3 | 9 | alpha0=0.5, lam_c=1 |
+| Neural gas + re-seeding forgy | 0.0386 ± 0.0070 | 0.0312 ± 0.0059 | 0.0419 ± 0.0060 | 0.0378 ± 0.0072 | 0.0 ± 0.0 | 0.3 ± 0.8 | 25.6 ± 3.7 | 20.8 ± 5.1 | 24.2 ± 1.7 | 10 | alpha0=0.257, lam0=1.74, lam_end=0.244, phi=0.00364, beta=0.00272, theta=0.13 |
+| Neural gas forgy (hard end) | 0.0404 ± 0.0057 | 0.0332 ± 0.0065 | 0.0432 ± 0.0053 | 0.0393 ± 0.0057 | 0.0 ± 0.0 | 4.2 ± 2.2 | 18.8 ± 5.5 | 18.5 ± 5.4 | 20.1 ± 5.5 | 8 | alpha0=0.5, lam0=18 |
+| Adaptive-nearest forgy | 0.0407 ± 0.0073 | 0.0330 ± 0.0059 | 0.0472 ± 0.0091 | 0.0388 ± 0.0063 | 0.0 ± 0.0 | 0.0 ± 0.0 | 28.1 ± 1.6 | 18.2 ± 2.5 | 27.8 ± 1.6 | 9 | alpha0=0.302, phi=0.00727, beta=0.00333, theta=0.354 |
+| SOM kmeans++ | 0.0411 ± 0.0072 | 0.0316 ± 0.0058 | 0.0451 ± 0.0075 | 0.0396 ± 0.0073 | 0.0 ± 0.0 | 5.0 ± 3.5 | 23.2 ± 3.4 | 17.7 ± 4.7 | 20.8 ± 5.1 | 9 | alpha0=0.257 |
+| SOM forgy | 0.0446 ± 0.0085 | 0.0340 ± 0.0063 | 0.0528 ± 0.0138 | 0.0427 ± 0.0083 | 0.3 ± 0.8 | 4.2 ± 4.3 | 21.8 ± 3.5 | 15.7 ± 3.9 | 19.1 ± 4.4 | - | alpha0=0.5 |
+| SOM forgy (sigma0=1) | 0.0461 ± 0.0077 | 0.0405 ± 0.0088 | 0.0495 ± 0.0084 | 0.0456 ± 0.0078 | 0.8 ± 1.3 | 1.4 ± 1.9 | 22.8 ± 1.9 | 22.9 ± 3.7 | 24.8 ± 1.9 | 1 | alpha0=0.181 |
+
+### N: scenario K. Image patches, stream
+
+Selection criterion: final test QE (mean over tuning seeds [100, 101, 102]); evaluation seeds [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]; 16 search trial(s) per ablation model.
+
+| model | final test QE | mean test QE over stream | final dead % | final eff. units | better than SOM forgy (seeds of 10) | selected hyperparameters |
+|---|---|---|---|---|---|---|
+| Neural gas kmeans++ | 0.1456 ± 0.0037 | 0.1521 ± 0.0040 | 0.0 ± 0.0 | 22.3 ± 0.4 | 10 | alpha0=0.0637, lam0=4.65, lam_end=0.026 |
+| Neural gas forgy (hard end) | 0.1456 ± 0.0038 | 0.1515 ± 0.0037 | 0.0 ± 0.0 | 22.6 ± 0.4 | 10 | alpha0=0.0637, lam0=4.65 |
+| Neural gas forgy | 0.1460 ± 0.0044 | 0.1533 ± 0.0043 | 0.0 ± 0.0 | 22.9 ± 0.4 | 10 | alpha0=0.0629, lam0=4.61, lam_end=0.0533 |
+| Neural gas + re-seeding forgy | 0.1463 ± 0.0043 | 0.1526 ± 0.0043 | 0.0 ± 0.0 | 23.5 ± 0.6 | 10 | alpha0=0.0637, lam0=4.65, lam_end=0.026, phi=0.00117, beta=0.00287, theta=0.0677 |
+| Rank-soft constant forgy | 0.1471 ± 0.0042 | 0.1521 ± 0.0041 | 0.0 ± 0.0 | 21.5 ± 1.0 | 10 | alpha0=0.125, lam_c=0.442 |
+| SOM kmeans++ | 0.1473 ± 0.0035 | 0.1508 ± 0.0036 | 1.1 ± 1.8 | 20.0 ± 1.9 | 10 | alpha0=0.0629 |
+| Adaptive-nearest forgy | 0.1494 ± 0.0045 | 0.1540 ± 0.0047 | 0.0 ± 0.0 | 23.6 ± 1.2 | 9 | alpha0=0.0656, phi=0.0392, beta=0.00117, theta=0.0134 |
+| GNG-U | 0.1495 ± 0.0047 | 0.1645 ± 0.0047 | 0.6 ± 1.1 | 16.9 ± 0.9 | 7 | eps_b=0.0374, eps_n=0.000979, a_max=11, lam=191, k=213 |
+| SOM forgy | 0.1508 ± 0.0045 | 0.1547 ± 0.0044 | 0.0 ± 0.0 | 20.6 ± 1.1 | - | alpha0=0.125 |
+| SOM forgy (sigma0=1) | 0.1635 ± 0.0051 | 0.1676 ± 0.0058 | 0.0 ± 0.0 | 23.6 ± 1.0 | 0 | alpha0=0.0513 |
+
+### N: scenario L. Image patches, shift
+
+Selection criterion: mean QE over epochs 15..29 (mean over tuning seeds [100, 101, 102]); evaluation seeds [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]; 16 search trial(s) per ablation model.
+
+| model | post-shift mean QE (15..29) | QE @14 (pre-shift) | QE @15 | final QE (@29) | dead % @14 | final dead % | eff. units @14 | eff. units @15 | final eff. units | better than SOM forgy (seeds of 10) | selected hyperparameters |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Neural gas forgy | 0.1567 ± 0.0238 | 0.1414 ± 0.0228 | 0.1629 ± 0.0249 | 0.1538 ± 0.0231 | 0.0 ± 0.0 | 0.0 ± 0.0 | 23.4 ± 2.8 | 23.1 ± 4.8 | 20.0 ± 3.8 | 10 | alpha0=0.125, lam0=5.65, lam_end=0.296 |
+| Neural gas kmeans++ | 0.1575 ± 0.0243 | 0.1379 ± 0.0223 | 0.1629 ± 0.0249 | 0.1555 ± 0.0240 | 0.0 ± 0.0 | 0.0 ± 0.0 | 23.9 ± 2.0 | 21.0 ± 4.7 | 20.8 ± 4.6 | 9 | alpha0=0.0656, lam0=3.04, lam_end=0.308 |
+| Rank-soft constant forgy | 0.1581 ± 0.0236 | 0.1389 ± 0.0235 | 0.1617 ± 0.0244 | 0.1568 ± 0.0233 | 0.0 ± 0.0 | 0.0 ± 0.0 | 18.2 ± 2.9 | 19.8 ± 4.7 | 20.2 ± 4.0 | 8 | alpha0=0.257, lam_c=0.988 |
+| Neural gas + re-seeding forgy | 0.1582 ± 0.0239 | 0.1383 ± 0.0230 | 0.1621 ± 0.0249 | 0.1565 ± 0.0233 | 0.0 ± 0.0 | 0.0 ± 0.0 | 19.9 ± 2.2 | 18.4 ± 4.5 | 16.7 ± 3.4 | 8 | alpha0=0.173, lam0=12.9, lam_end=0.0195, phi=0.26, beta=0.000599, theta=0.0449 |
+| Neural gas forgy (hard end) | 0.1587 ± 0.0253 | 0.1363 ± 0.0222 | 0.1641 ± 0.0268 | 0.1563 ± 0.0247 | 0.0 ± 0.0 | 0.3 ± 0.8 | 22.2 ± 0.9 | 17.0 ± 3.8 | 17.6 ± 4.0 | 10 | alpha0=0.0637, lam0=4.65 |
+| GNG-U | 0.1589 ± 0.0220 | 0.1443 ± 0.0216 | 0.1668 ± 0.0238 | 0.1560 ± 0.0219 | 11.4 ± 8.6 | 0.3 ± 0.8 | 11.3 ± 4.6 | 14.8 ± 4.8 | 17.1 ± 4.8 | 8 | eps_b=0.0374, eps_n=0.000979, a_max=11, lam=191, k=213 |
+| SOM kmeans++ | 0.1643 ± 0.0262 | 0.1391 ± 0.0212 | 0.1707 ± 0.0290 | 0.1612 ± 0.0248 | 2.2 ± 2.7 | 1.9 ± 2.2 | 19.4 ± 2.0 | 13.0 ± 3.8 | 14.7 ± 5.0 | 6 | alpha0=0.125 |
+| SOM forgy | 0.1673 ± 0.0296 | 0.1416 ± 0.0198 | 0.1747 ± 0.0324 | 0.1635 ± 0.0277 | 1.4 ± 3.3 | 0.8 ± 1.8 | 21.9 ± 2.6 | 13.0 ± 3.3 | 15.1 ± 4.2 | - | alpha0=0.125 |
+| Adaptive-nearest forgy | 0.1695 ± 0.0323 | 0.1407 ± 0.0189 | 0.1764 ± 0.0353 | 0.1657 ± 0.0307 | 0.0 ± 0.0 | 0.0 ± 0.0 | 24.4 ± 2.1 | 13.0 ± 2.0 | 15.2 ± 3.0 | 3 | alpha0=0.0656, phi=0.0392, beta=0.00117, theta=0.0134 |
+| SOM forgy (sigma0=1) | 0.1751 ± 0.0274 | 0.1527 ± 0.0235 | 0.1822 ± 0.0284 | 0.1725 ± 0.0264 | 0.0 ± 0.0 | 0.0 ± 0.0 | 22.5 ± 2.9 | 22.2 ± 5.6 | 24.5 ± 3.2 | 2 | alpha0=0.0629 |
+
+## Part N: sweeps of the neighborhood range
+
+### N, C: sweep of `lam_end`
+
+mean QE over epochs 15..29 (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| lam_end | Neural gas forgy |
+|---|---|
+| 0.001 | 0.0554 ± 0.0062 (dead 88.9%) |
+| 0.003 | 0.0554 ± 0.0062 (dead 88.9%) |
+| 0.01 | 0.0466 ± 0.0054 (dead 77.8%) |
+| 0.03 | 0.0408 ± 0.0051 (dead 68.1%) |
+| 0.1 | 0.0329 ± 0.0052 (dead 48.3%) |
+| 0.3 | 0.0284 ± 0.0047 (dead 18.6%) |
+| 1 | 0.0334 ± 0.0046 (dead 10.6%) |
+
+### N, C: sweep of `lam0`
+
+mean QE over epochs 15..29 (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| lam0 | Neural gas forgy |
+|---|---|
+| 0.5 | 0.0415 ± 0.0060 (dead 66.9%) |
+| 1 | 0.0369 ± 0.0056 (dead 58.1%) |
+| 2 | 0.0338 ± 0.0056 (dead 47.8%) |
+| 4 | 0.0317 ± 0.0053 (dead 37.5%) |
+| 9 | 0.0289 ± 0.0046 (dead 17.2%) |
+| 18 | 0.0288 ± 0.0044 (dead 10.0%) |
+
+### N, C: sweep of `lam_c`
+
+mean QE over epochs 15..29 (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| lam_c | Rank-soft constant forgy |
+|---|---|
+| 0.05 | 0.0574 ± 0.0064 (dead 88.9%) |
+| 0.1 | 0.0574 ± 0.0064 (dead 88.9%) |
+| 0.2 | 0.0507 ± 0.0054 (dead 78.9%) |
+| 0.5 | 0.0405 ± 0.0054 (dead 60.3%) |
+| 1 | 0.0335 ± 0.0054 (dead 31.7%) |
+| 2 | 0.0334 ± 0.0046 (dead 12.2%) |
+| 5 | 0.0609 ± 0.0056 (dead 42.2%) |
+
+### N, G: sweep of `lam_end`
+
+mean QE over epochs 15..29 (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| lam_end | Neural gas forgy |
+|---|---|
+| 0.001 | 0.2385 ± 0.0046 (dead 17.5%) |
+| 0.003 | 0.2386 ± 0.0075 (dead 16.7%) |
+| 0.01 | 0.2385 ± 0.0058 (dead 16.9%) |
+| 0.03 | 0.2316 ± 0.0056 (dead 13.1%) |
+| 0.1 | 0.2204 ± 0.0034 (dead 5.3%) |
+| 0.3 | 0.2168 ± 0.0026 (dead 0.0%) |
+| 1 | 0.2393 ± 0.0032 (dead 0.0%) |
+
+### N, G: sweep of `lam0`
+
+mean QE over epochs 15..29 (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| lam0 | Neural gas forgy |
+|---|---|
+| 0.5 | 0.2314 ± 0.0066 (dead 9.2%) |
+| 1 | 0.2252 ± 0.0049 (dead 6.4%) |
+| 2 | 0.2208 ± 0.0042 (dead 3.3%) |
+| 4 | 0.2190 ± 0.0032 (dead 1.1%) |
+| 9 | 0.2184 ± 0.0028 (dead 0.0%) |
+| 18 | 0.2235 ± 0.0030 (dead 0.0%) |
+
+### N, G: sweep of `lam_c`
+
+mean QE over epochs 15..29 (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| lam_c | Rank-soft constant forgy |
+|---|---|
+| 0.05 | 0.2440 ± 0.0081 (dead 23.3%) |
+| 0.1 | 0.2440 ± 0.0082 (dead 23.3%) |
+| 0.2 | 0.2449 ± 0.0084 (dead 22.2%) |
+| 0.5 | 0.2339 ± 0.0070 (dead 12.5%) |
+| 1 | 0.2248 ± 0.0040 (dead 3.1%) |
+| 2 | 0.2348 ± 0.0036 (dead 0.0%) |
+| 5 | 0.3007 ± 0.0057 (dead 0.3%) |
+
+### N, H: sweep of `lam_end`
+
+mean QE over epochs 10..29 (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| lam_end | Neural gas forgy |
+|---|---|
+| 0.001 | 0.0511 ± 0.0042 (dead 88.9%) |
+| 0.003 | 0.0513 ± 0.0042 (dead 88.9%) |
+| 0.01 | 0.0458 ± 0.0040 (dead 78.9%) |
+| 0.03 | 0.0449 ± 0.0034 (dead 77.8%) |
+| 0.1 | 0.0402 ± 0.0032 (dead 66.4%) |
+| 0.3 | 0.0374 ± 0.0033 (dead 53.6%) |
+| 1 | 0.0385 ± 0.0031 (dead 24.2%) |
+
+### N, H: sweep of `lam0`
+
+mean QE over epochs 10..29 (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| lam0 | Neural gas forgy |
+|---|---|
+| 0.5 | 0.0412 ± 0.0033 (dead 68.3%) |
+| 1 | 0.0385 ± 0.0029 (dead 58.6%) |
+| 2 | 0.0372 ± 0.0034 (dead 53.9%) |
+| 4 | 0.0379 ± 0.0032 (dead 47.5%) |
+| 9 | 0.0416 ± 0.0032 (dead 37.5%) |
+| 18 | 0.0506 ± 0.0033 (dead 28.1%) |
+
+### N, H: sweep of `lam_c`
+
+mean QE over epochs 10..29 (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| lam_c | Rank-soft constant forgy |
+|---|---|
+| 0.05 | 0.0507 ± 0.0039 (dead 88.9%) |
+| 0.1 | 0.0507 ± 0.0039 (dead 88.9%) |
+| 0.2 | 0.0464 ± 0.0034 (dead 77.8%) |
+| 0.5 | 0.0407 ± 0.0030 (dead 64.2%) |
+| 1 | 0.0369 ± 0.0031 (dead 35.8%) |
+| 2 | 0.0408 ± 0.0027 (dead 12.5%) |
+| 5 | 0.0978 ± 0.0045 (dead 43.9%) |
+
+### N, I: sweep of `lam_end`
+
+final test QE (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| lam_end | Neural gas forgy |
+|---|---|
+| 0.001 | 0.0372 ± 0.0005 (dead 0.0%) |
+| 0.003 | 0.0368 ± 0.0006 (dead 0.0%) |
+| 0.01 | 0.0370 ± 0.0006 (dead 0.0%) |
+| 0.03 | 0.0370 ± 0.0006 (dead 0.0%) |
+| 0.1 | 0.0369 ± 0.0007 (dead 0.0%) |
+| 0.3 | 0.0366 ± 0.0006 (dead 0.0%) |
+| 1 | 0.0388 ± 0.0007 (dead 0.0%) |
+
+### N, I: sweep of `lam0`
+
+final test QE (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| lam0 | Neural gas forgy |
+|---|---|
+| 0.5 | 0.0375 ± 0.0005 (dead 0.0%) |
+| 1 | 0.0370 ± 0.0008 (dead 0.0%) |
+| 2 | 0.0366 ± 0.0006 (dead 0.0%) |
+| 4 | 0.0371 ± 0.0007 (dead 0.0%) |
+| 9 | 0.0376 ± 0.0005 (dead 0.0%) |
+| 18 | 0.0373 ± 0.0007 (dead 0.0%) |
+
+### N, I: sweep of `lam_c`
+
+final test QE (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| lam_c | Rank-soft constant forgy |
+|---|---|
+| 0.05 | 0.0384 ± 0.0012 (dead 0.0%) |
+| 0.1 | 0.0384 ± 0.0012 (dead 0.0%) |
+| 0.2 | 0.0382 ± 0.0010 (dead 0.0%) |
+| 0.5 | 0.0373 ± 0.0004 (dead 0.0%) |
+| 1 | 0.0389 ± 0.0008 (dead 0.0%) |
+| 2 | 0.0448 ± 0.0007 (dead 0.0%) |
+| 5 | 0.0739 ± 0.0033 (dead 0.0%) |
+
+### N, J: sweep of `lam_end`
+
+mean QE over epochs 15..29 (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| lam_end | Neural gas forgy |
+|---|---|
+| 0.001 | 0.0410 ± 0.0064 (dead 4.4%) |
+| 0.003 | 0.0415 ± 0.0066 (dead 5.6%) |
+| 0.01 | 0.0404 ± 0.0061 (dead 5.3%) |
+| 0.03 | 0.0400 ± 0.0056 (dead 4.7%) |
+| 0.1 | 0.0390 ± 0.0058 (dead 3.3%) |
+| 0.3 | 0.0379 ± 0.0057 (dead 1.7%) |
+| 1 | 0.0399 ± 0.0065 (dead 0.0%) |
+
+### N, J: sweep of `lam0`
+
+mean QE over epochs 15..29 (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| lam0 | Neural gas forgy |
+|---|---|
+| 0.5 | 0.0400 ± 0.0069 (dead 2.8%) |
+| 1 | 0.0383 ± 0.0060 (dead 1.4%) |
+| 2 | 0.0379 ± 0.0058 (dead 0.3%) |
+| 4 | 0.0378 ± 0.0057 (dead 0.3%) |
+| 9 | 0.0386 ± 0.0062 (dead 0.0%) |
+| 18 | 0.0398 ± 0.0066 (dead 0.0%) |
+
+### N, J: sweep of `lam_c`
+
+mean QE over epochs 15..29 (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| lam_c | Rank-soft constant forgy |
+|---|---|
+| 0.05 | 0.0446 ± 0.0085 (dead 4.2%) |
+| 0.1 | 0.0446 ± 0.0085 (dead 4.2%) |
+| 0.2 | 0.0440 ± 0.0085 (dead 3.9%) |
+| 0.5 | 0.0393 ± 0.0066 (dead 1.9%) |
+| 1 | 0.0386 ± 0.0061 (dead 0.0%) |
+| 2 | 0.0437 ± 0.0072 (dead 0.3%) |
+| 5 | 0.0741 ± 0.0128 (dead 1.1%) |
+
+### N, K: sweep of `lam_end`
+
+final test QE (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| lam_end | Neural gas forgy |
+|---|---|
+| 0.001 | 0.1460 ± 0.0038 (dead 0.0%) |
+| 0.003 | 0.1454 ± 0.0039 (dead 0.0%) |
+| 0.01 | 0.1451 ± 0.0044 (dead 0.0%) |
+| 0.03 | 0.1453 ± 0.0043 (dead 0.0%) |
+| 0.1 | 0.1460 ± 0.0041 (dead 0.0%) |
+| 0.3 | 0.1465 ± 0.0049 (dead 0.0%) |
+| 1 | 0.1515 ± 0.0046 (dead 0.0%) |
+
+### N, K: sweep of `lam0`
+
+final test QE (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| lam0 | Neural gas forgy |
+|---|---|
+| 0.5 | 0.1498 ± 0.0041 (dead 0.3%) |
+| 1 | 0.1480 ± 0.0046 (dead 0.3%) |
+| 2 | 0.1473 ± 0.0041 (dead 0.0%) |
+| 4 | 0.1454 ± 0.0041 (dead 0.0%) |
+| 9 | 0.1462 ± 0.0039 (dead 0.0%) |
+| 18 | 0.1469 ± 0.0047 (dead 0.0%) |
+
+### N, K: sweep of `lam_c`
+
+final test QE (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| lam_c | Rank-soft constant forgy |
+|---|---|
+| 0.05 | 0.1508 ± 0.0045 (dead 0.0%) |
+| 0.1 | 0.1508 ± 0.0045 (dead 0.0%) |
+| 0.2 | 0.1505 ± 0.0046 (dead 0.0%) |
+| 0.5 | 0.1466 ± 0.0044 (dead 0.0%) |
+| 1 | 0.1462 ± 0.0049 (dead 0.0%) |
+| 2 | 0.1532 ± 0.0053 (dead 0.0%) |
+| 5 | 0.1762 ± 0.0065 (dead 0.0%) |
+
+### N, L: sweep of `lam_end`
+
+mean QE over epochs 15..29 (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| lam_end | Neural gas forgy |
+|---|---|
+| 0.001 | 0.1582 ± 0.0243 (dead 0.3%) |
+| 0.003 | 0.1579 ± 0.0242 (dead 0.3%) |
+| 0.01 | 0.1581 ± 0.0245 (dead 0.0%) |
+| 0.03 | 0.1571 ± 0.0242 (dead 0.0%) |
+| 0.1 | 0.1568 ± 0.0242 (dead 0.0%) |
+| 0.3 | 0.1567 ± 0.0237 (dead 0.0%) |
+| 1 | 0.1624 ± 0.0244 (dead 0.0%) |
+
+### N, L: sweep of `lam0`
+
+mean QE over epochs 15..29 (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| lam0 | Neural gas forgy |
+|---|---|
+| 0.5 | 0.1631 ± 0.0281 (dead 0.6%) |
+| 1 | 0.1603 ± 0.0265 (dead 0.0%) |
+| 2 | 0.1572 ± 0.0242 (dead 0.0%) |
+| 4 | 0.1560 ± 0.0238 (dead 0.0%) |
+| 9 | 0.1579 ± 0.0239 (dead 0.0%) |
+| 18 | 0.1595 ± 0.0241 (dead 0.0%) |
+
+### N, L: sweep of `lam_c`
+
+mean QE over epochs 15..29 (mean ± std over the evaluation seeds) and final dead ratio; all other hyperparameters at the selected configuration.
+
+| lam_c | Rank-soft constant forgy |
+|---|---|
+| 0.05 | 0.1686 ± 0.0265 (dead 0.8%) |
+| 0.1 | 0.1686 ± 0.0265 (dead 0.8%) |
+| 0.2 | 0.1668 ± 0.0255 (dead 1.1%) |
+| 0.5 | 0.1608 ± 0.0245 (dead 0.3%) |
+| 1 | 0.1576 ± 0.0233 (dead 0.0%) |
+| 2 | 0.1643 ± 0.0248 (dead 0.0%) |
+| 5 | 0.1905 ± 0.0298 (dead 0.0%) |
