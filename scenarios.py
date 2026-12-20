@@ -50,6 +50,15 @@ Per-epoch metrics (all on the scenario's evaluation data for that epoch):
 
 On top of the search, run_sensitivity() sweeps the hyperparameters of the
 adaptive variant one at a time around its selected configuration.
+
+Part N, run_ablation(), takes neural gas apart on the shift and image
+scenarios (C, G, H, I..L): the same protocol for variants that keep only
+one of its ingredients (see ablations.py and _build_ablation_models), plus
+sweeps of its neighborhood range. It also records a third metric:
+  eff  - effective number of units: exp(entropy) of the shares of the
+         evaluation samples per unit. N for a uniformly used codebook; it
+         drops when units are alive but hardly used, which the dead ratio
+         does not show.
 """
 
 import json
@@ -63,6 +72,7 @@ from som import SOM, COLOR_BASE, make_color_data
 from dhs_som import DHSSOM, AdaptiveDHSSOM
 from kmeans import BatchKMeans
 from baselines import ConscienceSOM, FSCLSOM, NeuralGas, GNGU
+from ablations import ConstantRankSOM, NeuralGasReseed
 
 # ------------------------------------------------------------------ settings
 
@@ -99,6 +109,7 @@ SEARCH_SPACE = {
     "bias":    (0.1, 1000.0),                    # conscience
     "lam0":    (1.0, N_NODES / 2),               # neural gas
     "lam_end": (0.01, 1.0),                      # neural gas
+    "lam_c":   (0.05, 5.0),                      # constant rank range (part N)
     "eps_b":   (0.01, 0.5),                      # GNG-U
     "eps_n":   (1e-4, 0.05),                     # GNG-U
     "a_max":   (10.0, 200.0),                    # GNG-U
@@ -109,7 +120,8 @@ SEARCH_USERS = {
     "alpha0": "SOM-type models, neural gas", "phi0": "DHS-SOM",
     "gamma": "DHS-SOM", "phi": "Adaptive", "beta": "Adaptive, Conscience",
     "theta": "Adaptive", "bias": "Conscience", "lam0": "Neural gas",
-    "lam_end": "Neural gas", "eps_b": "GNG-U", "eps_n": "GNG-U",
+    "lam_end": "Neural gas", "lam_c": "Rank-soft constant (part N)",
+    "eps_b": "GNG-U", "eps_n": "GNG-U",
     "a_max": "GNG-U", "lam": "GNG-U", "k": "GNG-U",
 }
 
@@ -142,6 +154,21 @@ def sens_sweeps(scenario):
     return [("phi", SENS_PHI, phi_models),
             ("beta", SENS_BETA, ("Adaptive-nearest forgy",)),
             ("theta", SENS_THETA, ("Adaptive-nearest forgy",))]
+
+
+
+# part N: what makes neural gas work (shift scenarios and image data)
+ABL_SCENARIOS = ("C", "G", "H", "I", "J", "K", "L")
+# models of the main experiments that are re-run with their selected
+# configuration, to record the effective number of units for them as well
+ABL_REFERENCES = ("SOM forgy", "SOM kmeans++", "Adaptive-nearest forgy",
+                  "GNG-U", "Neural gas forgy")
+LAM_HARD = 1e-3           # "hard end": final range of the annealing
+ABL_SWEEPS = [
+    ("lam_end", (0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0), ("Neural gas forgy",)),
+    ("lam0", (0.5, 1.0, 2.0, 4.0, 9.0, 18.0), ("Neural gas forgy",)),
+    ("lam_c", (0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0), ("Rank-soft constant forgy",)),
+]
 
 # ---------------------------------------------------------------------- data
 
@@ -480,9 +507,49 @@ def _build_topo_models():
     return models
 
 
+def _build_ablation_models():
+    """Part N. Neural gas is soft (every unit moves, by rank) and annealed
+    (wide range early, narrow late); each variant keeps or drops one piece:
+
+      Neural gas forgy (hard end)    annealing, but hard from mid-training
+                                     on: the range ends at LAM_HARD, so it is
+                                     below 0.16 from epoch 14 (the second
+                                     nearest unit then takes < 0.2% of the
+                                     winner's step)
+      Rank-soft constant forgy       softness without annealing
+      SOM forgy (sigma0=1)           constant softness over the lattice
+                                     instead of the distance rank (the four
+                                     lattice neighbors take 61% of the step)
+      Neural gas kmeans++            another initialization
+      Neural gas + re-seeding forgy  neural gas plus the gate of the
+                                     adaptive variant
+    """
+    ng = dict(alpha0=0.5, lam0=N_NODES / 2, lam_end=0.01)
+    gate = {k: ADAPTIVE_DEFAULTS[k] for k in ("phi", "beta", "theta")}
+    return [
+        _spec("Neural gas forgy (hard end)", NeuralGas,
+              dict(init="forgy", lam_end=LAM_HARD),
+              dict(alpha0=0.5, lam0=N_NODES / 2), "Neural gas, hard end",
+              ORANGE, scenarios=()),
+        _spec("Rank-soft constant forgy", ConstantRankSOM, dict(init="forgy"),
+              dict(alpha0=0.5, lam_c=1.0), "Constant rank range", VIOLET,
+              scenarios=()),
+        _spec("SOM forgy (sigma0=1)", SOM, dict(init="forgy", sigma0=1.0),
+              dict(alpha0=0.5), "SOM (sigma0=1)", YELLOW, scenarios=()),
+        _spec("Neural gas kmeans++", NeuralGas, dict(init="kmeans++"),
+              dict(ng), "Neural gas (kmeans++)", GRAY, scenarios=()),
+        _spec("Neural gas + re-seeding forgy", NeuralGasReseed,
+              dict(init="forgy"), dict(ng, **gate), "Neural gas + re-seeding",
+              GREEN, scenarios=()),
+    ]
+
+
 MODELS = {"wta": _build_wta_models(), "topo": _build_topo_models()}
+ABLATION_MODELS = _build_ablation_models()
 MODEL_BY_NAME = {regime: {m["name"]: m for m in models}
                  for regime, models in MODELS.items()}
+# not part of any scenario's model set (models_for), but known to run_one
+MODEL_BY_NAME["wta"].update({m["name"]: m for m in ABLATION_MODELS})
 
 
 def models_for(scenario):
@@ -515,9 +582,15 @@ def sample_trials(spec, n_trials):
 # ----------------------------------------------------------------------- run
 
 
+def effective_units(counts):
+    """exp(entropy) of the usage distribution given by per-unit sample counts."""
+    p = counts[counts > 0] / counts.sum()
+    return float(np.exp(-(p * np.log(p)).sum()))
+
+
 def run_one(task):
     """Train one model on one seed of one scenario; returns per-epoch curves
-    (qe, dead, te). te is None outside the neighborhood regime."""
+    (qe, dead, te, eff). te is None outside the neighborhood regime."""
     scenario, name, seed, params = task
     cfg = SCENARIOS[scenario]
     topo = cfg["regime"] == "topo"
@@ -527,16 +600,17 @@ def run_one(task):
     model = spec["cls"](**grid, epochs=EPOCHS, far_ratio=FAR_RATIO, seed=seed,
                         **spec["fixed"], **params)
     model.init_weights(data["init"])
-    qe, dead, te = [], [], []
+    qe, dead, te, eff = [], [], [], []
     for p in range(EPOCHS):
         if spec["reinit_at_shift"] and p == SHIFT_EPOCH:
             model.init_weights(data["train"][p])
         model.train_epoch(data["train"][p], p)
         qe.append(model.quantization_error(data["eval"][p]))
         dead.append(model.dead_neuron_ratio(data["eval"][p]))
+        eff.append(effective_units(model.win_counts(data["eval"][p])))
         if topo:
             te.append(model.topographic_error(data["eval"][p]))
-    return qe, dead, (te if topo else None)
+    return qe, dead, (te if topo else None), eff
 
 
 def _map(tasks, jobs):
@@ -547,14 +621,21 @@ def _map(tasks, jobs):
 
 
 def run_scenario(scenario, jobs=1, n_trials=N_TRIALS, eval_seeds=EVAL_SEEDS,
-                 tune_seeds=TUNE_SEEDS):
-    """Search + evaluation of every model on one scenario."""
+                 tune_seeds=TUNE_SEEDS, specs=None, preset=None, with_eff=False):
+    """Search + evaluation of every model on one scenario.
+
+    specs    : models to run (default: the scenario's own model set)
+    preset   : {model name: hyperparameters} for models that skip the search
+    with_eff : also keep the effective number of units per epoch
+    """
     cfg = SCENARIOS[scenario]
     topo = cfg["regime"] == "topo"
-    specs = models_for(scenario)
+    specs = models_for(scenario) if specs is None else specs
+    preset = preset or {}
 
     # --- search: same number of trials for every model
-    trials = {m["name"]: sample_trials(m, n_trials) for m in specs}
+    trials = {m["name"]: ([dict(preset[m["name"]])] if m["name"] in preset
+                          else sample_trials(m, n_trials)) for m in specs}
     tasks = [(scenario, name, seed, params)
              for name, plist in trials.items() if len(plist) > 1
              for params in plist for seed in tune_seeds]
@@ -597,6 +678,8 @@ def run_scenario(scenario, jobs=1, n_trials=N_TRIALS, eval_seeds=EVAL_SEEDS,
         )
         if topo:
             entry["te"] = np.round([r[2] for r in runs], 6)
+        if with_eff:
+            entry["eff"] = np.round([r[3] for r in runs], 6)
         models[m["name"]] = entry
     return dict(scenario=scenario, models=models, search=search,
                 eval_seeds=list(eval_seeds), tune_seeds=list(tune_seeds),
@@ -611,20 +694,25 @@ def run_sensitivity(all_res, jobs=1, scenarios=None):
     Returns {scenario: {param: dict(values, models={name: dict(crit, dead)})}}
     with crit / dead of shape (n_values, n_seeds).
     """
+    chosen = {s: all_res[s] for s in SENS_SCENARIOS
+              if s in all_res and (scenarios is None or s in scenarios)}
+    return _run_sweeps(chosen, sens_sweeps, jobs, "Sensitivity")
+
+
+def _run_sweeps(all_res, sweeps_of, jobs, label):
+    """One-at-a-time sweeps: for every scenario in all_res and every
+    (hyperparameter, values, models) of sweeps_of(scenario), each model is
+    re-run on the evaluation seeds with that hyperparameter replaced."""
     plan, tasks = [], []
-    for scenario in SENS_SCENARIOS:
-        if scenario not in all_res or (scenarios is not None
-                                       and scenario not in scenarios):
-            continue
-        res = all_res[scenario]
-        for param, values, names in sens_sweeps(scenario):
+    for scenario, res in all_res.items():
+        for param, values, names in sweeps_of(scenario):
             for name in names:
                 base = res["models"][name]["params"]
                 for v in values:
                     plan.append((scenario, param, values, name))
                     tasks += [(scenario, name, seed, {**base, param: float(v)})
                               for seed in res["eval_seeds"]]
-    print(f"[Sensitivity] {len(tasks)} runs", flush=True)
+    print(f"[{label}] {len(tasks)} runs", flush=True)
     out = iter(_map(tasks, jobs))
     sens = {}
     for scenario, param, values, name in plan:
@@ -641,6 +729,39 @@ def run_sensitivity(all_res, jobs=1, scenarios=None):
                 m["crit"], m["dead"] = np.array(m["crit"]), np.array(m["dead"])
     return sens
 
+
+def run_ablation(all_res, jobs=1, n_trials=N_TRIALS, scenarios=None):
+    """Part N: the ablation models on every scenario of ABL_SCENARIOS that
+    is in all_res (restricted to `scenarios` if given), with the protocol
+    and the seeds of the main run of that scenario. The reference models
+    are re-run with the configuration selected there, which must reproduce
+    their curves exactly.
+
+    Returns (results, sweeps): {scenario: result as from run_scenario, with
+    "eff"} and the sweeps of ABL_SWEEPS in the format of run_sensitivity.
+    """
+    refs = [MODEL_BY_NAME["wta"][name] for name in ABL_REFERENCES]
+    abl = {}
+    for scenario in ABL_SCENARIOS:
+        if scenario not in all_res or (scenarios is not None
+                                       and scenario not in scenarios):
+            continue
+        main = all_res[scenario]
+        preset = {name: main["models"][name]["params"] for name in ABL_REFERENCES}
+        res = run_scenario(scenario, jobs=jobs, n_trials=n_trials,
+                           eval_seeds=tuple(main["eval_seeds"]),
+                           tune_seeds=tuple(main["tune_seeds"]),
+                           specs=refs + ABLATION_MODELS, preset=preset,
+                           with_eff=True)
+        for name in ABL_REFERENCES:
+            if not np.array_equal(res["models"][name]["qe"],
+                                  main["models"][name]["qe"]):
+                raise RuntimeError(f"{scenario}: the re-run of {name} differs "
+                                   f"from the main results")
+        abl[scenario] = res
+    sweeps = _run_sweeps(abl, lambda scenario: ABL_SWEEPS, jobs, "Ablation sweeps")
+    return abl, sweeps
+
 # -------------------------------------------------------------------- tables
 
 
@@ -649,6 +770,11 @@ def _ms(x, pct=False):
     if pct:
         return f"{100 * x.mean():.1f} ± {100 * x.std():.1f}"
     return f"{x.mean():.4f} ± {x.std():.4f}"
+
+
+def _ms1(x):
+    """mean +- std over seeds, one decimal."""
+    return f"{x.mean():.1f} ± {x.std():.1f}"
 
 
 def _fmt_params(params):
@@ -700,6 +826,13 @@ def scenario_table(res, reference="SOM forgy"):
                          lambda m, c, key=key: _ms(m[key][:, before], pct=True)))
         cols.append((f"final {label}",
                      lambda m, c, key=key: _ms(m[key][:, -1], pct=True)))
+    if all("eff" in m for m in res["models"].values()):     # part N only
+        if before is not None:
+            cols.append((f"eff. units @{before}",
+                         lambda m, c: _ms1(m["eff"][:, before])))
+        if shift:
+            cols.append((f"eff. units @{e1}", lambda m, c: _ms1(m["eff"][:, e1])))
+        cols.append(("final eff. units", lambda m, c: _ms1(m["eff"][:, -1])))
 
     head = (["model"] + [h for h, _ in cols]
             + [f"better than {reference} (seeds of {n})", "selected hyperparameters"])
@@ -778,7 +911,7 @@ def sensitivity_sections(res):
 
 
 def sweep_sections(sens):
-    """Markdown: one-at-a-time sweeps of the adaptive variant (evaluation seeds)."""
+    """Markdown: one-at-a-time sweeps (evaluation seeds)."""
     parts = []
     for scenario, sweeps in sens.items():
         cfg = SCENARIOS[scenario]
@@ -843,6 +976,47 @@ def overview_sections(all_res, reference="SOM forgy"):
                              f"({ratio[k][name].mean():.2f}x, {dead:.0f}% dead)")
             lines.append("| " + " | ".join([name] + cells) + " |")
         parts += [f"### Overview: {label}\n", "\n".join(lines), ""]
+    return parts
+
+
+def ablation_ratios(res, reference="SOM forgy"):
+    """{model: per-seed ratio of its selection criterion to `reference`}."""
+    crit = _criterion(res)
+    return {name: crit[name] / crit[reference] for name in crit}
+
+
+def ablation_sections(abl, sweeps, reference="SOM forgy"):
+    """Markdown of part N: overview, one table per scenario, sweeps."""
+    if not abl:
+        return []
+    parts = ["## Part N: what makes neural gas work\n",
+             f"Selection criterion of each scenario (mean over the evaluation "
+             f"seeds); in brackets its ratio to {reference} (mean of the "
+             f"per-seed ratios) and the final effective number of units "
+             f"(of {N_NODES}). The first {len(ABL_REFERENCES)} rows are "
+             f"models of the main experiments, re-run with the configuration "
+             f"selected there.\n"]
+    crit = {k: _criterion(res) for k, res in abl.items()}
+    ratio = {k: ablation_ratios(res, reference) for k, res in abl.items()}
+    head = ["model"] + [SCENARIOS[k]["title"] for k in abl]
+    lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    for name in ABL_REFERENCES + tuple(m["name"] for m in ABLATION_MODELS):
+        cells = [f"{crit[k][name].mean():.4f} ({ratio[k][name].mean():.2f}x, "
+                 f"{abl[k]['models'][name]['eff'][:, -1].mean():.1f} eff.)"
+                 for k in abl]
+        lines.append("| " + " | ".join([name] + cells) + " |")
+    parts += ["### N: overview\n", "\n".join(lines), ""]
+    for scenario, res in abl.items():
+        cfg = SCENARIOS[scenario]
+        parts += [f"### N: scenario {cfg['title']}\n",
+                  f"Selection criterion: {cfg['criterion_name']} "
+                  f"(mean over tuning seeds {res['tune_seeds']}); "
+                  f"evaluation seeds {res['eval_seeds']}; "
+                  f"{res['n_trials']} search trial(s) per ablation model.\n",
+                  scenario_table(res, reference), ""]
+    parts += ["## Part N: sweeps of the neighborhood range\n"]
+    parts += [p.replace("### ", "### N, ", 1) if p.startswith("### ") else p
+              for p in sweep_sections(sweeps)]
     return parts
 
 
@@ -1170,14 +1344,209 @@ def plot_overview(all_res, out_dir, cap=2.0):
     plt.close(fig)
     print(f"saved -> {path}")
 
+
+# part N: rows of the overview figure and curves of the per-epoch figure
+ABL_ROWS = ABL_REFERENCES + ("Neural gas forgy (hard end)",
+                             "Rank-soft constant forgy", "SOM forgy (sigma0=1)",
+                             "Neural gas kmeans++",
+                             "Neural gas + re-seeding forgy")
+ABL_CURVES = ("SOM forgy", "Adaptive-nearest forgy", "Neural gas forgy",
+              "Neural gas forgy (hard end)", "Rank-soft constant forgy",
+              "Neural gas + re-seeding forgy")
+ABL_CURVE_SCENARIOS = ("C", "G", "J", "L")
+
+
+def plot_ablation(abl, sweeps, out_dir):
+    """All figures of part N."""
+    if not abl:
+        return
+    _plot_ablation_overview(abl, out_dir)
+    _plot_ablation_curves(abl, out_dir)
+    _plot_ablation_range(abl, sweeps, out_dir)
+
+
+def _plot_ablation_overview(abl, out_dir, cap=1.3, max_cols=4):
+    """Selection criterion of every model of part N relative to SOM (forgy)
+    on the same seed, one panel per scenario."""
+    plt = _pyplot()
+    keys = list(abl)
+    ncols = min(len(keys), max_cols)
+    nrows = -(-len(keys) // ncols)
+    height = 3.6 * nrows + 0.9
+    fig, axes = plt.subplots(nrows, ncols, figsize=(3.1 * ncols + 2.4, height),
+                             sharey=True, squeeze=False)
+    ypos = np.arange(len(ABL_ROWS))[::-1]
+    split = ypos[len(ABL_REFERENCES) - 1] - 0.5      # references above the line
+    for ax in axes.ravel()[len(keys):]:
+        ax.axis("off")
+    for ax, key in zip(axes.ravel(), keys):
+        ratios = ablation_ratios(abl[key])
+        ax.axvline(1.0, color=AXIS, linewidth=1)
+        ax.axhline(split, color=GRIDLINE, linewidth=1)
+        for name, y in zip(ABL_ROWS, ypos):
+            color = BLUE if name in ABL_REFERENCES else ORANGE
+            mean, std = ratios[name].mean(), ratios[name].std()
+            if mean > cap:                  # off the scale: mark and label it
+                ax.plot(cap, y, marker=">", color=color, markersize=7)
+                ax.annotate(f"{mean:.2f}x", (cap, y), xytext=(-8, 0),
+                            textcoords="offset points", ha="right",
+                            va="center", color=INK2, fontsize=8)
+                continue
+            ax.plot([mean - std, min(mean + std, cap)], [y, y], color=color,
+                    linewidth=2, alpha=0.45, solid_capstyle="round")
+            ax.plot(mean, y, "o", color=color, markersize=6,
+                    markeredgecolor="white", markeredgewidth=0.8)
+        ax.set_title(SCENARIOS[key]["title"], color=INK, fontsize=10, loc="left")
+        ax.set_xlim(right=cap * 1.02)
+        ax.set_xlabel("criterion relative to SOM (forgy)", color=INK2, fontsize=9)
+        _style(ax)
+    for row in axes:
+        row[0].set_yticks(ypos)
+        row[0].set_yticklabels([n.replace(" forgy", "") for n in ABL_ROWS],
+                               color=INK, fontsize=9)
+    n = len(abl[keys[0]]["eval_seeds"])
+    _titles(fig, "Part N: what makes neural gas work",
+            f"mean ± 1 std of the per-seed ratio over {n} evaluation seeds; left "
+            f"of 1 is better; blue: models of the main experiments, orange: "
+            f"ablations")
+    fig.tight_layout(rect=(0, 0, 1, 1 - 0.6 / height))
+    path = os.path.join(out_dir, "ablation_overview.png")
+    fig.savefig(path, dpi=120, facecolor="white")
+    plt.close(fig)
+    print(f"saved -> {path}")
+
+
+def _plot_ablation_curves(abl, out_dir):
+    """Quantization error and effective number of units per epoch on the
+    scenarios with an abrupt shift."""
+    plt = _pyplot()
+    keys = [k for k in ABL_CURVE_SCENARIOS if k in abl]
+    if not keys:
+        return
+    rows = (("qe", "quantization error (log scale)"),
+            ("eff", f"effective units (of {N_NODES})"))
+    epochs = np.arange(EPOCHS)
+    height = 3.3 * len(rows) + 1.3
+    fig, axes = plt.subplots(len(rows), len(keys), sharex=True,
+                             figsize=(4.2 * len(keys), height), squeeze=False)
+    for col, key in enumerate(keys):
+        cfg = SCENARIOS[key]
+        for name in ABL_CURVES:
+            spec = MODEL_BY_NAME["wta"][name]
+            m = abl[key]["models"][name]
+            for row, (metric, _) in enumerate(rows):
+                mean, std = m[metric].mean(axis=0), m[metric].std(axis=0)
+                axes[row, col].fill_between(epochs, mean - std, mean + std,
+                                            color=spec["color"], alpha=0.15,
+                                            linewidth=0)
+                axes[row, col].plot(epochs, mean, color=spec["color"],
+                                    linewidth=2, label=spec["label"])
+        axes[0, col].set_title(cfg["title"], color=INK, fontsize=11, loc="left")
+        axes[-1, col].set_xlabel(cfg["xlabel"], color=INK2, fontsize=9)
+        axes[0, col].set_yscale("log")
+        _log_axis(axes[0, col].yaxis)
+        axes[1, col].set_ylim(0, N_NODES)
+        for ax in axes[:, col]:
+            _style(ax)
+            ax.axvline(SHIFT_EPOCH - 0.5, color=AXIS, linewidth=1)
+        axes[0, col].annotate("shift", (SHIFT_EPOCH - 0.5, 1.0),
+                              xycoords=("data", "axes fraction"), xytext=(4, -10),
+                              textcoords="offset points", color=INK2, fontsize=9)
+    for row, (_, label) in enumerate(rows):
+        axes[row, 0].set_ylabel(label, color=INK2)
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    fig.legend(handles, labels, frameon=False, fontsize=9, labelcolor=INK2,
+               ncol=len(labels), loc="lower center", bbox_to_anchor=(0.5, 0.0))
+    _titles(fig, "Part N: quantization error and codebook usage around an "
+                 "abrupt shift", _protocol_note(abl[keys[0]]))
+    fig.tight_layout(rect=(0, 0.4 / height, 1, 1 - 0.6 / height))
+    path = os.path.join(out_dir, "ablation_curves.png")
+    fig.savefig(path, dpi=120, facecolor="white")
+    plt.close(fig)
+    print(f"saved -> {path}")
+
+
+def _plot_ablation_range(abl, sweeps, out_dir, max_cols=4, cap=1.3):
+    """Selection criterion (relative to SOM forgy on the same seed) vs the
+    late neighborhood range: neural gas as a function of its final range,
+    and the constant range without annealing."""
+    plt = _pyplot()
+    from matplotlib.lines import Line2D
+    keys = [k for k in abl if k in sweeps]
+    if not keys:
+        return
+    lines = (("lam_end", "Neural gas forgy", RED),
+             ("lam_c", "Rank-soft constant forgy", VIOLET))
+    ncols = min(len(keys), max_cols)
+    nrows = -(-len(keys) // ncols)
+    height = 3.9 * nrows + 0.9
+    fig, axes = plt.subplots(nrows, ncols, figsize=(4.4 * ncols, height),
+                             sharey=True, squeeze=False)
+    for ax in axes.ravel()[len(keys):]:
+        ax.axis("off")
+    for ax, key in zip(axes.ravel(), keys):
+        ref = _criterion(abl[key])["SOM forgy"]          # per seed
+        for param, name, color in lines:
+            sweep = sweeps[key][param]
+            values = np.array(sweep["values"])
+            ratio = sweep["models"][name]["crit"] / ref
+            mean, std = ratio.mean(axis=1), ratio.std(axis=1)
+            ax.fill_between(values, mean - std, mean + std, color=color,
+                            alpha=0.15, linewidth=0)
+            ax.plot(values, mean, color=color, linewidth=2, marker="o",
+                    markersize=4)
+        ax.axhline(1.0, color=BLUE, linewidth=1.5)
+        ax.set_xscale("log")
+        ax.set_ylim(0.4, cap)                # larger ratios run off the top
+        ax.set_title(SCENARIOS[key]["title"], color=INK, fontsize=11, loc="left")
+        ax.set_xlabel("neighborhood range (log scale)", color=INK2, fontsize=9)
+        ax.tick_params(labelleft=True)
+        _style(ax)
+    for row in axes:
+        row[0].set_ylabel("criterion relative to SOM (forgy)", color=INK2)
+    handles = [Line2D([], [], color=RED, linewidth=2, marker="o", markersize=4,
+                      label="neural gas: range at the end of the annealing (lam_end)"),
+               Line2D([], [], color=VIOLET, linewidth=2, marker="o", markersize=4,
+                      label="constant range, no annealing (lam_c)"),
+               Line2D([], [], color=BLUE, linewidth=1.5, label="SOM (forgy), WTA")]
+    fig.legend(handles=handles, frameon=False, fontsize=9, labelcolor=INK2,
+               ncol=3, loc="lower center", bbox_to_anchor=(0.5, 0.0))
+    n = len(abl[keys[0]]["eval_seeds"])
+    _titles(fig, "Part N: how soft does the competition have to stay?",
+            f"mean ± 1 std of the per-seed ratio over {n} evaluation seeds; below "
+            f"1 is better; all other hyperparameters at the selected configuration")
+    fig.tight_layout(rect=(0, 0.34 / height, 1, 1 - 0.58 / height))
+    path = os.path.join(out_dir, "ablation_range.png")
+    fig.savefig(path, dpi=120, facecolor="white")
+    plt.close(fig)
+    print(f"saved -> {path}")
+
 # ---------------------------------------------------------------------- save
 
 
-def save_results(all_res, out_dir, sens=None):
+def _dump_scenarios(all_res):
+    return {scenario: dict(
+                eval_seeds=res["eval_seeds"], tune_seeds=res["tune_seeds"],
+                n_trials=res["n_trials"], search=res["search"],
+                models={name: {k: (v.tolist() if isinstance(v, np.ndarray) else v)
+                               for k, v in m.items()}
+                        for name, m in res["models"].items()})
+            for scenario, res in all_res.items()}
+
+
+def _dump_sweeps(sens):
+    return {s: {p: dict(values=sw["values"],
+                        models={n: dict(crit=m["crit"].tolist(),
+                                        dead=m["dead"].tolist())
+                                for n, m in sw["models"].items()})
+                for p, sw in sweeps.items()}
+            for s, sweeps in (sens or {}).items()}
+
+
+def save_results(all_res, out_dir, sens=None, abl=None, abl_sweeps=None):
     """Write tables.md (all tables) and results.json (curves, search log,
-    sensitivity sweeps)."""
+    sensitivity sweeps, part N)."""
     parts = ["## Search space\n", search_space_table(), ""]
-    dump = {}
     for scenario, res in all_res.items():
         cfg = SCENARIOS[scenario]
         parts += [f"## Scenario {cfg['title']}\n",
@@ -1190,50 +1559,52 @@ def save_results(all_res, out_dir, sens=None):
                   f"{res['n_trials']} trial(s) per model, sorted by the median.\n",
                   search_summary_table(res), ""]
         parts += sensitivity_sections(res)
-        dump[scenario] = dict(
-            eval_seeds=res["eval_seeds"], tune_seeds=res["tune_seeds"],
-            n_trials=res["n_trials"], search=res["search"],
-            models={name: {k: (v.tolist() if isinstance(v, np.ndarray) else v)
-                           for k, v in m.items()}
-                    for name, m in res["models"].items()})
     parts += overview_sections(all_res)
-    sens_dump = {}
     if sens:
         parts += ["## Sensitivity of the adaptive variant\n"] + sweep_sections(sens)
-        sens_dump = {s: {p: dict(values=sw["values"],
-                                 models={n: dict(crit=m["crit"].tolist(),
-                                                 dead=m["dead"].tolist())
-                                         for n, m in sw["models"].items()})
-                         for p, sw in sweeps.items()}
-                     for s, sweeps in sens.items()}
+    parts += ablation_sections(abl or {}, abl_sweeps or {})
     with open(os.path.join(out_dir, "tables.md"), "w", encoding="utf-8",
               newline="\n") as f:
         f.write("\n".join(parts))
     with open(os.path.join(out_dir, "results.json"), "w", encoding="utf-8",
               newline="\n") as f:
-        json.dump(dict(search_space=SEARCH_SPACE, scenarios=dump,
-                       sensitivity=sens_dump), f)
+        json.dump(dict(search_space=SEARCH_SPACE,
+                       scenarios=_dump_scenarios(all_res),
+                       sensitivity=_dump_sweeps(sens),
+                       ablation=_dump_scenarios(abl or {}),
+                       ablation_sweeps=_dump_sweeps(abl_sweeps)), f)
     print(f"saved -> {os.path.join(out_dir, 'tables.md')}, "
           f"{os.path.join(out_dir, 'results.json')}")
 
 
-def load_results(out_dir):
-    """Read results.json back: (results as returned by run_scenario,
-    sensitivity as returned by run_sensitivity)."""
-    with open(os.path.join(out_dir, "results.json"), encoding="utf-8") as f:
-        dump = json.load(f)
+def _load_scenarios(dump):
     all_res = {}
-    for scenario, d in dump["scenarios"].items():
+    for scenario, d in dump.items():
         models = {name: {k: (np.array(v) if k != "params" else v)
                          for k, v in m.items()}
                   for name, m in d["models"].items()}
         all_res[scenario] = dict(scenario=scenario, models=models,
                                  search=d["search"], eval_seeds=d["eval_seeds"],
                                  tune_seeds=d["tune_seeds"], n_trials=d["n_trials"])
-    sens = {s: {p: dict(values=sw["values"],
+    return all_res
+
+
+def _load_sweeps(dump):
+    return {s: {p: dict(values=sw["values"],
                         models={n: dict(crit=np.array(m["crit"]),
                                         dead=np.array(m["dead"]))
                                 for n, m in sw["models"].items()})
                 for p, sw in sweeps.items()}
-            for s, sweeps in dump.get("sensitivity", {}).items()}
-    return all_res, sens
+            for s, sweeps in dump.items()}
+
+
+def load_results(out_dir):
+    """Read results.json back: (results as returned by run_scenario,
+    sensitivity as returned by run_sensitivity, results and sweeps of part N
+    as returned by run_ablation)."""
+    with open(os.path.join(out_dir, "results.json"), encoding="utf-8") as f:
+        dump = json.load(f)
+    return (_load_scenarios(dump["scenarios"]),
+            _load_sweeps(dump.get("sensitivity", {})),
+            _load_scenarios(dump.get("ablation", {})),
+            _load_sweeps(dump.get("ablation_sweeps", {})))

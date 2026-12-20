@@ -6,6 +6,8 @@
     python experiments.py --only F G S    # several parts; S = sensitivity
                                           # sweeps of the scenarios named with
                                           # it (of all scenarios if alone)
+    python experiments.py --only N        # N = neural gas ablation, on top of
+                                          # the scenario results already saved
     python experiments.py --replot        # rebuild tables/figures from
                                           # results/results.json, no training
 
@@ -41,6 +43,10 @@ conscience, FSCL, neural gas, GNG-U, batch k-means) gets the same
 random-search budget and is evaluated on 10 seeds.
 
 3. Sensitivity sweeps of the adaptive variant (phi, beta, theta)
+
+4. Part N: ablation of neural gas on the shift and image scenarios (soft
+   competition with / without annealing, with re-seeding, other init), with
+   the effective number of units as an extra metric
 
 Tables go to results/tables.md, raw curves and the search log to
 results/results.json, figures to results/*.png.
@@ -158,12 +164,13 @@ def legacy_comparison():
 
 
 if __name__ == "__main__":
-    PARTS = ["legacy", *scenarios.SCENARIOS, "S"]
+    PARTS = ["legacy", *scenarios.SCENARIOS, "S", "N"]
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--only", nargs="+", choices=PARTS, metavar="PART",
                         help="run only these parts (legacy, a scenario letter, "
-                             "S = sensitivity sweeps) and merge them into the "
-                             "existing <out>/results.json")
+                             "S = sensitivity sweeps, N = neural gas ablation) "
+                             "and merge them into the existing "
+                             "<out>/results.json")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1,
                         help="worker processes (results do not depend on it)")
     parser.add_argument("--trials", type=int, default=scenarios.N_TRIALS,
@@ -177,12 +184,13 @@ if __name__ == "__main__":
     have_results = os.path.exists(os.path.join(args.out, "results.json"))
 
     if args.replot:
-        results, sens = scenarios.load_results(args.out)
+        results, sens, abl, abl_sweeps = scenarios.load_results(args.out)
         for res in results.values():
             scenarios.plot_scenario(res, args.out)
         scenarios.plot_sensitivity(sens, results, args.out)
         scenarios.plot_overview(results, args.out)
-        scenarios.save_results(results, args.out, sens)
+        scenarios.plot_ablation(abl, abl_sweeps, args.out)
+        scenarios.save_results(results, args.out, sens, abl, abl_sweeps)
         raise SystemExit
 
     parts = args.only or PARTS
@@ -190,11 +198,11 @@ if __name__ == "__main__":
         legacy_comparison()
 
     keys = [k for k in scenarios.SCENARIOS if k in parts]
-    if keys or "S" in parts:
+    if keys or "S" in parts or "N" in parts:
         os.makedirs(args.out, exist_ok=True)
-        results, sens = {}, {}
+        results, sens, abl, abl_sweeps = {}, {}, {}, {}
         if args.only and have_results:          # keep what is not re-run
-            results, sens = scenarios.load_results(args.out)
+            results, sens, abl, abl_sweeps = scenarios.load_results(args.out)
         for key in keys:
             res = scenarios.run_scenario(key, jobs=args.jobs, n_trials=args.trials,
                                          eval_seeds=tuple(range(args.seeds)))
@@ -203,11 +211,22 @@ if __name__ == "__main__":
             print(f"\n{scenarios.SCENARIOS[key]['title']}\n"
                   f"{scenarios.scenario_table(res)}\n")
             scenarios.plot_scenario(res, args.out)
-            scenarios.save_results(results, args.out, sens)  # after each part
+            scenarios.save_results(results, args.out, sens, abl,
+                                   abl_sweeps)               # after each part
         if "S" in parts:
             sens.update(scenarios.run_sensitivity(results, jobs=args.jobs,
                                                   scenarios=keys or None))
             sens = {k: sens[k] for k in scenarios.SCENARIOS if k in sens}
             scenarios.plot_sensitivity(sens, results, args.out)
+        if "N" in parts:
+            new, new_sweeps = scenarios.run_ablation(
+                results, jobs=args.jobs, n_trials=args.trials,
+                scenarios=keys or None)
+            abl.update(new)
+            abl_sweeps.update(new_sweeps)
+            abl = {k: abl[k] for k in scenarios.SCENARIOS if k in abl}
+            abl_sweeps = {k: abl_sweeps[k] for k in scenarios.SCENARIOS
+                          if k in abl_sweeps}
+            scenarios.plot_ablation(abl, abl_sweeps, args.out)
         scenarios.plot_overview(results, args.out)
-        scenarios.save_results(results, args.out, sens)
+        scenarios.save_results(results, args.out, sens, abl, abl_sweeps)
